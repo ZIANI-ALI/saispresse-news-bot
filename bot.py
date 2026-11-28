@@ -1132,7 +1132,11 @@ SYSTEM_PROMPT = """أنت رئيس تحرير محترف في جريدة إلك�
 7. إذا كان الخبر بلغة غير العربية، ترجمه بأمانة إلى العربية الفصحى مع نفس القواعد.
 8. تجاهل كل ما ليس من الخبر: إعلانات، "اقرأ أيضا"، روابط، دعوات للمتابعة، حقوق النشر.
 
-العنوان (title): عنوان جديد بنفس معنى العنوان الأصلي، دقيق، بدون تهويل أو إثارة كاذبة.
+العنوان (title): عنوان جديد بنفس معنى العنوان الأصلي، دقيق، بدون تهويل أو إثارة كاذبة، مكتوب لمحركات البحث (يظهر كاملاً في نتائج Google):
+- الطول: من 40 إلى 60 حرفاً (مع المسافات)، ولا يتجاوز أبداً 60 حرفاً، أي حوالي 6 إلى 10 كلمات.
+- ابدأ بالكلمة المفتاحية التي سيكتبها القارئ في Google (الجهة أو الشخص أو المكان أو الحدث الرئيسي) في أول ثلاث كلمات.
+- جملة خبرية واحدة واضحة: من فعل ماذا وأين. احذف التفاصيل الثانوية (الأرقام الفرعية، الألقاب الطويلة، "خلال شهر"، "حسب ما أفادت") واتركها للنص.
+- بدون نقطتين متتاليتين من الجمل، وبدون علامات تعجب، وبدون رموز تعبيرية، وبدون اسم الموقع.
 
 دقة اللغة (إلزامي للعناوين والنصوص): لا تستبدل كلمة بأخرى قريبة منها في الشكل أو الجذر لأن المعنى يتغير (مثال: العمالة ≠ العمال، الجريمة ≠ الجرية، التعليم ≠ التعلم، الصحة ≠ الصحافة). انقل المصطلح كما ورد في الأصل. وراجع العنوان والنص إملائياً ولغوياً قبل الإرسال.
 
@@ -1786,6 +1790,21 @@ def card_note(c: dict, text_html: str) -> None:
         c["notes"].append(text_html)
 
 
+SEO_TITLE_MAX = 65  # Google kay9ta3 ~600px: 3onwan + " | سايس بريس" khasso ykoun 9sir
+
+
+def seo_title(title: str) -> str:
+    """3onwan d site: ila Gemini kteb twil bzaf, n9t3o f akhir fasel (، : - –) 9bel SEO_TITLE_MAX, wla f akhir kelma."""
+    t = re.sub(r"\s+", " ", title).strip().rstrip(".!؟?")
+    if len(t) <= SEO_TITLE_MAX:
+        return t
+    head = t[:SEO_TITLE_MAX + 1]
+    cut = max(head.rfind(x) for x in ("،", ":", " - ", " – ", "؛"))
+    if cut >= 35:
+        return t[:cut].strip(" ،:-–؛")
+    return head.rsplit(" ", 1)[0].strip(" ،:-–؛و")
+
+
 def card_texts(c: dict, item: dict, out: dict) -> None:
     """النسخة 1 (l site) w caption d Instagram (copie wajda, bla header w bla titre)."""
     credit = f"\n\n{esc(item['credit'])}" if item.get("credit") else ""
@@ -1799,7 +1818,7 @@ def card_texts(c: dict, item: dict, out: dict) -> None:
     if out.get("facebook"):
         c["fb"] = out["facebook"].strip()
     if out.get("article"):
-        c["site"] = {"title": out["title"].strip(), "category": (out.get("category") or "").strip(),
+        c["site"] = {"title": seo_title(out["title"]), "category": (out.get("category") or "").strip(),
                      "body": out["article"].strip() + (f"\n{item['credit']}" if item.get("credit") else "")}
     card_note(c, lite_note(out))
 
