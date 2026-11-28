@@ -37,6 +37,7 @@ import hashlib
 import html
 import json
 import os
+import queue
 import re
 import signal
 import sys
@@ -74,6 +75,8 @@ EDITOR_IDS = {int(x) for x in re.findall(r"-?\d+", os.environ.get("EDITOR_IDS", 
 SITE_PUBLISH_URL = os.environ.get("SITE_PUBLISH_URL", "").strip()
 BOT_PUBLISH_SECRET = os.environ.get("BOT_PUBLISH_SECRET", "").strip()
 SITE_MEDIA_URL = SITE_PUBLISH_URL.rsplit("/", 1)[0] + "/media" if SITE_PUBLISH_URL else ""
+# SaisPress Studio (app d l équipe): kol card katmchi 7tta l site (/api/bot/cards). Khawi = bla.
+SITE_CARDS_URL = os.environ.get("SITE_CARDS_URL", "").strip()
 IG_TOKEN = os.environ.get("IG_ACCESS_TOKEN", "").strip()
 IG_USER_ID = os.environ.get("IG_USER_ID", "").strip()
 IG_API = os.environ.get("IG_API", "https://graph.instagram.com").rstrip("/")
@@ -1780,6 +1783,8 @@ def card_head(item: dict, number: int | None, score: int | None, urgent: bool) -
 
 def card_new(item: dict, number: int | None, score: int | None, urgent: bool) -> dict:
     return {"ts": time.time(), "head": card_head(item, number, score, urgent), "notes": [],
+            "web": {"title": item["title"][:300], "source": item.get("source", ""), "link": item.get("link", ""),
+                    "score": score, "urgent": urgent, "number": number, "manual": bool(item.get("manual"))},
             "nass": "", "caption": "", "entries": [], "preview": None, "media": False,
             "i": 0, "chosen": None, "by": "", "status": "", "packs": [], "counted": [],
             "opts": {"site": True, "post": True, "story": True}}  # story dima (b l yed): bla bouton
@@ -1936,7 +1941,64 @@ def card_media(mid: int, kind: str, src, caption: str, kb: dict | None = None, n
     return tg_call("editMessageMedia", data, files, timeout=90)
 
 
+_web_q: "queue.Queue[tuple[int, str, dict]]" = queue.Queue()
+_web_sent: dict[str, str] = {}
+_web_started = threading.Event()
+WEB_MAX_IMAGE = 8 * 1024 * 1024
+
+
+def _plain(text_html: str) -> str:
+    return html.unescape(re.sub(r"<[^>]+>", "", text_html or "")).strip()
+
+
+def web_json(mid: int, c: dict) -> dict:
+    """Card l SaisPress Studio: ghir l ma3loumat (bla file_id d Telegram)."""
+    ents = []
+    for k, e in enumerate(c.get("entries") or []):
+        ents.append({"n": k, "cover": f"cover_{k}.jpg", "raw": f"raw_{k}.jpg" if e.get("raw") else None,
+                     **{key: e.get(key) for key in ("kind", "origin", "free", "credit", "stock", "category", "urgent")}})
+    return {"id": str(mid), "ts": c.get("ts"), **(c.get("web") or {}),
+            "site": c.get("site"), "ig_caption": c.get("ig_caption", ""), "fb": c.get("fb", ""),
+            "entries": ents, "preview": "preview.jpg" if c.get("preview") and not ents else None,
+            "chosen": c.get("chosen"), "site_url": c.get("site_url"),
+            "notes": [_plain(n) for n in c.get("notes") or []][:6], "status": _plain(c.get("status") or "")}
+
+
+def _web_worker() -> None:
+    while True:
+        mid, js, images = _web_q.get()
+        h = hashlib.sha1(js.encode()).hexdigest()
+        if not images and _web_sent.get(str(mid)) == h:
+            continue
+        files = {k: (k, v, "image/jpeg") for k, v in images.items()}
+        try:
+            r = site_request(SITE_CARDS_URL, data={"card": js}, files=files or None)
+            if r.ok:
+                _web_sent[str(mid)] = h
+            else:
+                log(f"[studio] card {mid} HTTP {r.status_code} {r.text[:120]}")
+        except requests.RequestException as ex:
+            log(f"[studio] card {mid} KO {ex.__class__.__name__}")
+
+
+def web_card(mid: int | None, c: dict, images: dict | None = None) -> None:
+    """Sifet card l site (f thread bo7dha, wa7da b wa7da): ma kat7bes walou ila site ma jawebch."""
+    if not SITE_CARDS_URL or DRY_RUN or not mid or mid < 0:
+        return
+    if not _web_started.is_set():
+        _web_started.set()
+        threading.Thread(target=_web_worker, daemon=True, name="studio").start()
+    images = {k: v for k, v in (images or {}).items() if isinstance(v, (bytes, bytearray)) and len(v) <= WEB_MAX_IMAGE}
+    try:
+        js = json.dumps(web_json(mid, c), ensure_ascii=False, sort_keys=True, default=str)
+    except (TypeError, ValueError, RuntimeError) as ex:
+        log(f"[studio] card {mid} json KO {ex!r}")
+        return
+    _web_q.put((mid, js, images))
+
+
 def card_show(mid: int, c: dict, media_change: bool = False) -> None:
+    web_card(mid, c)
     cap, kb = card_caption(c), card_kb(c)
     if DRY_RUN:
         print("-" * 60 + f"\n[CARD {mid}]\n{cap}\n{[[x['text'] for x in r] for r in kb['inline_keyboard']]}\n", flush=True)
@@ -2004,6 +2066,7 @@ def card_send(c: dict, entries: list[dict], preview: bytes | None = None, mid: i
         if not entries and c["media"]:
             c["preview"] = first_photo
     ents = []
+    web_imgs = {"preview.jpg": preview} if preview and not entries else {}
     for k, e in enumerate(entries if c["media"] else []):
         step = f"{wait} {k + 1}/{len(entries)}"
         ent = {key: e[key] for key in ("kind", "origin", "free", "credit", "stock", "title", "category", "urgent",
@@ -2014,6 +2077,9 @@ def card_send(c: dict, entries: list[dict], preview: bytes | None = None, mid: i
         ent["photo"] = first_photo if k == 0 and first_photo else _fid(card_media(mid, "photo", e["cover"], step), "photo")
         if ent["doc"] and ent["photo"]:
             ents.append(ent)
+            web_imgs[f"cover_{len(ents) - 1}.jpg"] = e["cover"]
+            if e.get("raw"):
+                web_imgs[f"raw_{len(ents) - 1}.jpg"] = e["raw"]
         else:
             log(f"[card KO] cover {k + 1} ma ttrf3ch")
     if c["media"] and entries:
@@ -2027,6 +2093,8 @@ def card_send(c: dict, entries: list[dict], preview: bytes | None = None, mid: i
             _cards["cards"][str(old)] = {"ts": c["ts"], "moved": mid}
     cards_save()
     card_show(mid, c, media_change=c["media"])
+    if web_imgs:
+        web_card(mid, c, web_imgs)
     if old:
         tg_call("deleteMessage", {"chat_id": TELEGRAM_CHAT_ID, "message_id": old})
     return mid
@@ -3321,6 +3389,9 @@ def main() -> int:
             buttons.join(45)  # getUpdates kaytsna 7tta 25s: nkhlliw l click l akhir ykml
         _pub_pool.shutdown(limit=150)  # nchr li bda (site / Instagram) kaykmmel 9bel ma ysali run (max 2.5 d9)
         cards_save()
+        end = time.time() + 30  # cards li mazal f queue d Studio: nkhlliwhom ywslo l site
+        while _web_started.is_set() and not _web_q.empty() and time.time() < end:
+            time.sleep(0.5)
     return 0
 
 
