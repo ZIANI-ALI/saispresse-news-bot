@@ -1,6 +1,9 @@
 """Cover Instagram dyal Saispress (1080x1350): tswira + titre + logo, b l alwan dyal l brand.
 
-Jouj d les formes:
+Les formes:
+  V: (l forme l 3adiya daba) tswira fo9 khatt dahbi mqad, panel navy kowli ta7to, catégorie rakba
+     3la l khatt, titre byed, footer. 3ajil: nefs V b l a7mar.
+  A/D: l formes l 9dam (ma b9awch kaykhdmo f make_post).
   A: tswira l fo9 katdoub f navy, titre kbir ta7tha (l forme l 3adiya, katkhdem m3a ay tswira).
   D: tswira 3amra l post kamel, cadre gold, titre f boîte navy (ghir ila tswira twila w HD).
   match: natija d match: tswira l fo9, carte d score (l fer9an, l ahdaf, li sjlou), titre sghir.
@@ -177,6 +180,47 @@ def layout_d(img: Image.Image, title: str, category: str, crop: Crop, stock: boo
     im.alpha_composite(lg, (W - lg.width - 65, 62))
     if stock:
         _stock_label(dr, (65, 94))
+    return im
+
+
+STEPS_V = [(3, 68, 56), (4, 58, 48)]
+V_LINE = 880  # khatt dahbi: tswira fo9o, panel navy ta7to
+
+
+def layout_v(img: Image.Image, title: str, category: str, crop: Crop, stock: bool,
+             urgent: bool = False) -> Image.Image:
+    """V (forme l 3adiya): tswira 3amra ghir fo9 l khatt (1080x880, zoom sghir), panel navy kowli
+    b glow NAVY2, khatt dahbi mqad w l catégorie rakba 3lih, titre byed, footer (site + تابعوا)."""
+    y0 = V_LINE
+    accent = RED if urgent else GOLD
+    im = Image.new("RGBA", (W, H), (*NAVY, 255))
+    im.paste(crop(img, (W, y0)), (0, 0))
+    im.alpha_composite(_vgrad(W, 220, (0, 0, 0), 130, 0), (0, 0))  # bach ybanu l logo f tswira bayda
+    glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ImageDraw.Draw(glow).ellipse((-200, y0 + 20, 1300, H + 150), fill=(*NAVY2, 140))
+    glow = glow.filter(ImageFilter.GaussianBlur(120)).crop((0, y0, W, H))
+    im.alpha_composite(glow, (0, y0))
+    dr = ImageDraw.Draw(im)
+    dr.rectangle((0, y0 - 4, W, y0 + 4), fill=accent)
+    tag_text = "عاجل" if urgent else category
+    if tag_text:
+        tf = _font("Tajawal-Black.ttf" if urgent else "Tajawal-Bold.ttf", 34 if urgent else 32)
+        tw = _width(tag_text, tf)
+        dr.rounded_rectangle((W - 60 - tw - 48, y0 - 29, W - 60, y0 + 29), radius=8, fill=accent)
+        _text(dr, (W - 84, y0), tag_text, tf, WHITE if urgent else NAVY, "rm")
+    fnt, lines = _fit_title(title, "Tajawal-Black.ttf", 960, STEPS_V)
+    lh = int(fnt.size * 1.25)
+    top_area, bot_area = y0 + 40, H - 110
+    top = top_area + max(0, (bot_area - top_area - lh * len(lines)) // 2)
+    _lines(dr, lines, fnt, W - 60, top, lh)
+    dr.line([(60, H - 100), (W - 60, H - 100)], fill=(*GOLD, 110), width=2)
+    _text(dr, (60, H - 62), SITE, _font("Tajawal-Bold.ttf", 28), GOLD_L, "lm")
+    _text(dr, (W - 60, H - 62), "تابعوا آخر الأخبار على موقعنا", _font("Tajawal-Bold.ttf", 24),
+          (170, 180, 205), "rm")
+    lg = _logo(92)
+    im.alpha_composite(lg, (W - lg.width - 50, 46))
+    if stock:
+        _stock_label(dr, (50, 83))
     return im
 
 
@@ -588,11 +632,10 @@ def make_post(img: Image.Image, title: str, category: str, crop: Crop,
     if match:  # natija d match: cover dyal score
         return _jpeg(layout_match(img, title, match, crop, stock, urgent)), "match"
     category = clean_title(category)[:20]
-    _, lines = _fit_title(title, "Tajawal-ExtraBold.ttf", 860, STEPS_D)
-    if urgent:  # 3ajil: dima A b l a7mar
-        return _jpeg(layout_a(img, title, category, crop, stock, urgent=True)), "3ajil"
-    kind = choose_layout(native, upscaled, len(lines))
-    return _jpeg((layout_d if kind == "D" else layout_a)(img, title, category, crop, stock)), kind
+    if urgent:  # 3ajil: V b l a7mar
+        return _jpeg(layout_v(img, title, category, crop, stock, urgent=True)), "3ajil"
+    # A/D (layout_a, layout_d, choose_layout) b9aw ghir ila bghina nrj3o liha
+    return _jpeg(layout_v(img, title, category, crop, stock)), "V"
 
 
 SW, SH = 1080, 1920  # story 9:16
