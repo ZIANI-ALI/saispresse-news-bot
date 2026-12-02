@@ -645,9 +645,9 @@ STEPS_STORY_SMALL = [(4, 56, 46), (5, 50, 42)]  # titre twil: bach yb9a blasa l 
 # Blasa khawya l sticker d lien (Instagram ma kaykhallich tkhbbih: kayrdo dima dakhel l cadre).
 # Cadre f l wost lta7t b nefs proportion d sticker d Instagram (≈ 228x77 = 2.96:1, coins ≈ 23%):
 # l user kaykbber sticker 7tta y3mmer l cadre. Fo9 l interface d Instagram (~250px lta7t).
-SLOT_W, SLOT_H, SLOT_R = 460, 128, 30  # 3rid chwiya mn sticker (380) bach ydkhel bla mochkil
+SLOT_W, SLOT_H, SLOT_R = 380, 164, 32  # 3rid chwiya mn sticker (128) bach ydkhel bla mochkil
 SLOT_Y = 1550      # top d cadre (ila l contenu kaykhalli lih blasa)
-SLOT_Y_MAX = 1580  # ma tnzelch ktar mn hna
+SLOT_Y_MAX = 1560  # ma tnzelch ktar mn hna
 
 
 def _chevrons(dr, cx: int, cy: int, size: int, fill) -> None:
