@@ -2375,6 +2375,13 @@ def card_pack(mid: int, c: dict) -> str:
         else:
             manual.add("Site")
 
+    if c.get("site_url") and "Story" not in manual and not again:  # kol nchr f site: story + lien 9sir f message wa7d
+        if story is None:
+            story = card_story(c, e, story_raw if story_raw is not None else load(e.get("raw")))
+        manual.add("Story")
+        if "Story" not in want:
+            want.append("Story")
+
     ig = c.setdefault("ig", {})
     todo = ["Post"] if "Post" in want and not ig.get("Post") and not again else []
     if todo and not ig_ready():
@@ -2438,9 +2445,6 @@ def card_files(mid: int, c: dict, e: dict, parts: set, raw: Image.Image | None, 
     if "Site" in parts and raw:
         files["w"] = ("saispress-site-16x9.jpg", site_image(raw, fit), "image/jpeg")
         media.append({"type": "document", "media": "attach://w"})
-    if "Story" in parts and story:
-        files["s"] = ("saispress-story-9x16.jpg", story, "image/jpeg")
-        media.append({"type": "document", "media": "attach://s"})
     day = datetime.now(TZ).strftime("%Y-%m-%d")
     with _cards_lock:
         counts = _cards["days"].setdefault(day, {})
@@ -2452,6 +2456,8 @@ def card_files(mid: int, c: dict, e: dict, parts: set, raw: Image.Image | None, 
                f"📊 Lyoum (b l yed): {counts.get('Post', 0)} post · {counts.get('Story', 0)} story · "
                f"{counts.get('Site', 0)} site")
     reply = {"message_id": mid, "allow_sending_without_reply": True}
+    if "Story" in parts:  # message wa7d: story 9:16 + lien 9sir d article (copie l sticker 🔗 d Instagram)
+        card_story_msg(mid, c, story, "" if media else caption)
     if media:
         media[-1].update({"caption": caption, "parse_mode": "HTML"})
         if len(media) == 1:  # sendMediaGroup kaybghi 2-10
@@ -2464,11 +2470,19 @@ def card_files(mid: int, c: dict, e: dict, parts: set, raw: Image.Image | None, 
         tg_send(c["nass"], reply_to=mid)
     if "Post" in parts and c["caption"]:
         tg_send(c["caption"], reply_to=mid)
-    if "Story" in parts:  # lien l sticker d Instagram (copie): /news/<id> (slug 3arabi encodé twil bzaf l sticker)
-        url = short_url(c.get("site_url") or "")
-        tg_send(f"🔗 <b>Lien l story</b> (sticker 🔗 f l blasa l khawya lta7t, ktba «التفاصيل»):\n{html.escape(url)}" if url
-                else "🔗 Ma kaynch lien d article (site ma tnchrch): story bla sticker, wla nchr l site 9bel.",
-                reply_to=mid)
+
+
+def card_story_msg(mid: int, c: dict, story: bytes | None, extra: str = "") -> None:
+    """📱 Story (9:16) w lien 9sir d article (/news/<id>: slug 3arabi encodé twil bzaf l sticker) f message wa7d."""
+    url = short_url(c.get("site_url") or "")
+    txt = (f"📱 <b>Story</b> · 🔗 sticker f l blasa l khawya lta7t («التفاصيل»):\n{html.escape(url)}" if url
+           else "📱 <b>Story</b> · 🔗 Ma kaynch lien d article (site ma tnchrch): bla sticker, wla nchr l site 9bel.")
+    txt += f"\n\n{extra}" if extra else ""
+    sent = story and tg_call("sendDocument", {"chat_id": TELEGRAM_CHAT_ID, "caption": txt, "parse_mode": "HTML",
+                                              "reply_parameters": {"message_id": mid, "allow_sending_without_reply": True}},
+                             {"document": ("saispress-story-9x16.jpg", story, "image/jpeg")}, timeout=90)
+    if not sent:
+        tg_send(txt, reply_to=mid)
 
 
 def card_facebook(mid: int, c: dict) -> None:
