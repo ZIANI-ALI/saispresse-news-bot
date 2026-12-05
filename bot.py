@@ -2177,7 +2177,8 @@ def site_request(url: str, data: dict | None = None, files: dict | None = None) 
 def site_publish(c: dict, e: dict, raw: Image.Image, fit: bool = False) -> tuple[str | None, str]:
     """Article f saispress.com (/api/bot/publish), mnchour direct m3a SEO auto. Kayrja3 (lien d article, ghalat)."""
     site = c["site"]
-    body = site["body"] + (f"\n{photo_credit(e)}" if photo_credit(e) else "")
+    # fiqrat 7tta hna: cards li tsaybo 9bel l correctif (kaybqaw 3 iyam f cards.json) kanu f fiqra wa7da
+    body = fiqrat(site["body"]) + (f"\n{photo_credit(e)}" if photo_credit(e) else "")
     image = site_image(raw, fit)
     known = _cards.get("site_cats") or []
     cat = _site_cat(site["category"], known)
