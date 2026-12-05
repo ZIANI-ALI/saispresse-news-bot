@@ -1134,6 +1134,7 @@ SYSTEM_PROMPT = """أنت رئيس تحرير محترف في جريدة إلك�
 6. لا عبارات إنشائية أو تهويل أو مقدمات من عندك. أسلوب خبري محايد بالعربية الفصحى.
 7. إذا كان الخبر بلغة غير العربية، ترجمه بأمانة إلى العربية الفصحى مع نفس القواعد.
 8. تجاهل كل ما ليس من الخبر: إعلانات، "اقرأ أيضا"، روابط، دعوات للمتابعة، حقوق النشر.
+9. قسّم النسخة الكاملة إلى فقرات قصيرة: كل فقرة من جملتين إلى ثلاث جمل (من 30 إلى 70 كلمة تقريباً)، وافصل بين الفقرات بسطر فارغ. الفقرة الأولى تلخص جوهر الخبر (من، ماذا، أين، متى)، والفقرات التالية للتفاصيل والتصريحات والسياق. لا تكتب الخبر كله في فقرة واحدة، ولا تضع عناوين فرعية.
 
 العنوان (title): عنوان جديد بنفس معنى العنوان الأصلي، دقيق، بدون تهويل أو إثارة كاذبة، مكتوب لمحركات البحث (يظهر كاملاً في نتائج Google):
 - الطول: من 40 إلى 60 حرفاً (مع المسافات)، ولا يتجاوز أبداً 60 حرفاً، أي حوالي 6 إلى 10 كلمات.
@@ -1436,7 +1437,36 @@ def rewrite(item: dict, text: str, pics: dict | None = None) -> dict:
     if not all(str(out.get(k, "")).strip() for k in RESPONSE_SCHEMA["required"]):
         raise GeminiError("jawab khawi")
     out["category"] = norm_cat(out.get("category"))
+    out["article"] = fiqrat(str(out["article"]))
     return out
+
+
+_JOMLA_RE = re.compile(r"(?<=[.!؟?…])\s+(?=\S)")
+
+
+def fiqrat(text: str, max_words: int = 45) -> str:
+    """L article f fiqrat (stra khawi binathom): Gemini ba9i kayrja3 merrat l khbar kamel f fiqra wa7da,
+    w l site kay7tt <p> l kol stra. Ila kanu fiqrat deja, kanbdlo ghir \n b \n\n; ila fiqra twila,
+    kan9t3oha 3la jmal (2-3 jmal, ~45 kalma), bla ma nbdlo 7tta kalma."""
+    out: list[str] = []
+    for para in (p.strip() for p in re.split(r"\n+", text.strip())):
+        if not para:
+            continue
+        if len(para.split()) <= max_words + 15:
+            out.append(para)
+            continue
+        cur: list[str] = []
+        for jomla in _JOMLA_RE.split(para):
+            # ma n9t3och west chi i9tibas (« » wla " ") ma tsdach
+            dakhel = (sum(x.count("«") - x.count("»") for x in cur) > 0
+                      or sum(x.count('"') for x in cur) % 2 == 1)
+            if cur and not dakhel and len(" ".join(cur + [jomla]).split()) > max_words:
+                out.append(" ".join(cur))
+                cur = []
+            cur.append(jomla)
+        if cur:
+            out.append(" ".join(cur))
+    return "\n\n".join(out)
 
 
 # ---------------------------------------------------------------- dedup
