@@ -1,6 +1,8 @@
-// Cloudflare Worker: relay sghir l sites li kaybloquiw IPs dyal GitHub (MAP, Barlamane, Kech24, Goud).
+// Cloudflare Worker: relay sghir l sites li kaybloquiw IPs dyal GitHub (MAP, Barlamane, Kech24, Goud, Sefrou Press)
+// w l Google News mlli kayrja3 429 l GitHub.
 // Settings → Variables and Secrets: zid secret RELAY_KEY (nafs l9ima li f GitHub).
-const ALLOWED = ["mapexpress.ma", "mapnews.ma", "barlamane.com", "kech24.com", "goud.ma", "alyaoum24.com", "al3omk.com"];
+const ALLOWED = ["mapexpress.ma", "mapnews.ma", "barlamane.com", "kech24.com", "goud.ma", "alyaoum24.com", "al3omk.com",
+  "sefroupress.com", "news.google.com"];
 
 export default {
   async fetch(request, env) {

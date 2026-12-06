@@ -210,7 +210,7 @@ def link_date(link: str) -> float | None:
 
 def fetch_feed(src: dict) -> list[dict]:
     try:
-        r = fetch(feed_url(src)) if src["type"] in ("rss", "wp") else http.get(feed_url(src), timeout=20)
+        r = fetch(feed_url(src))  # gnews 7tta howa: Google News kayrja3 429 l IPs d GitHub -> relay
         r.raise_for_status()
         if src["type"] == "wp":
             return wp_items(src, r.json())  # JSON khayeb -> JSONDecodeError (RequestException)
