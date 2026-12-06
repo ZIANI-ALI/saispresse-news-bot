@@ -191,6 +191,30 @@
       "enabled": false
     },
     {
+      "name": "فاس نيوز (محلي)",
+      "url": "https://fesnews.net/feed/",
+      "type": "rss",
+      "enabled": true
+    },
+    {
+      "name": "فاس 24 (محلي)",
+      "url": "https://www.fes24.com",
+      "type": "wp",
+      "enabled": true
+    },
+    {
+      "name": "صفرو بريس (محلي)",
+      "url": "https://sefroupress.com",
+      "type": "wp",
+      "enabled": true
+    },
+    {
+      "name": "أخبار مكناس 24 (محلي)",
+      "url": "akhbarmeknes24.com",
+      "type": "gnews",
+      "enabled": true
+    },
+    {
       "name": "الجزيرة نت",
       "url": "https://www.aljazeera.net/aljazeerarss/a7c186be-1baa-4bd4-9d80-a84db769f779/73d0e1b4-532f-45ef-b135-bfdff8b8cab9",
       "type": "rss",
