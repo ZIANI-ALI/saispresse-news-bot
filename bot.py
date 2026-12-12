@@ -2316,30 +2316,60 @@ def ig_publish(data: bytes, caption: str = "", story: bool = False) -> str:
         return ""
 
 
+def _ig_fernet():
+    """Mfta7 d tchfir d token f state (cache d Actions f repo public): mchte9 mn secret li ma kaybanch."""
+    from cryptography.fernet import Fernet
+    seed = (BOT_PUBLISH_SECRET or TELEGRAM_TOKEN).encode()
+    return Fernet(base64.urlsafe_b64encode(hashlib.sha256(b"ig-token-v1|" + seed).digest()))
+
+
 def ig_check_token() -> None:
-    """Token d Instagram kaydoum 60 youm. Mlli yb9a lih 9al mn 10 iyam, kantmddoh (refresh_access_token),
-    w ila ma tmddch kanbhou f Telegram (mra f nhar). F state ghir empreinte (sha256) w dates, machi token."""
+    """Token d Instagram kaydoum 60 youm. Mlli yb9a lih 9al mn 10 iyam, kantmddoh (refresh_access_token).
+    Instagram kayrje3 token jdid: kankhzno mchiffer f state (`ig_tok_enc`) w kankhddmo bih blast secret,
+    7tta tbddel secret f GitHub (fingerprint `ig_env`). Ila ma tmddch kanbhou f Telegram (mra f nhar).
+    F state ma kaytkteb 7ta token b wdo7: ghir mchiffer, empreinte (sha256) w dates."""
+    global IG_TOKEN
     if not ig_ready():
         return
     now, day = time.time(), datetime.now(TZ).strftime("%Y-%m-%d")
-    tok = hashlib.sha256(IG_TOKEN.encode()).hexdigest()[:16]
-    if _cards.get("ig_tok") != tok:  # token jdid f GitHub Secrets
-        _cards.update({"ig_tok": tok, "ig_expires": now + 60 * 86400})
+    fp = lambda t: hashlib.sha256(t.encode()).hexdigest()[:16]
+    env = fp(IG_TOKEN)
+    if "ig_env" not in _cards and _cards.get("ig_tok") == env and "ig_expires" in _cards:
+        _cards["ig_env"] = env  # state 9dim: nfs token, nkhlliw date d salan
+    if _cards.get("ig_env") != env:  # token jdid f GitHub Secrets: kaynsakh li f state
+        _cards.update({"ig_env": env, "ig_tok": env, "ig_expires": now + 60 * 86400})
+        _cards.pop("ig_tok_enc", None)
         cards_save()
+    elif _cards.get("ig_tok_enc"):
+        try:
+            tok = _ig_fernet().decrypt(_cards["ig_tok_enc"].encode()).decode()
+            if fp(tok) == _cards.get("ig_tok"):
+                IG_TOKEN = tok
+        except Exception as ex:  # mfta7 tbddel wla state khasra: nrj3o l secret
+            log(f"[instagram] token f state ma t9rach ({ex.__class__.__name__}), kankhddmo b secret")
+            _cards.update({"ig_tok": env, "ig_expires": now + 60 * 86400})
+            _cards.pop("ig_tok_enc", None)
+            cards_save()
     left = _cards["ig_expires"] - now
     if left > 10 * 86400:
         return
     problem = ""
     try:
         j = ig_call("GET", "refresh_access_token", grant_type="ig_refresh_token")
-        if j.get("access_token") == IG_TOKEN:
-            _cards["ig_expires"] = now + int(j.get("expires_in", 0))
-            log(f"[instagram] token tmded {int(j.get('expires_in', 0)) // 86400} youm")
+        new, days = j.get("access_token") or "", int(j.get("expires_in", 0))
+        if new and days > 0:
+            if new != IG_TOKEN:
+                _cards.update({"ig_tok_enc": _ig_fernet().encrypt(new.encode()).decode(), "ig_tok": fp(new)})
+                IG_TOKEN = new
+            _cards["ig_expires"] = now + days
+            log(f"[instagram] token tmded {days // 86400} youm")
             cards_save()
             return
-        problem = "Instagram 3ta token jdid"
+        problem = "Instagram ma rje3ch token"
     except IGError as ex:
         problem = str(ex)
+    except ImportError:
+        problem = "cryptography ma mtsabtach"
     log(f"[instagram] refresh: {problem}")
     if _cards.get("ig_warned") != day:
         _cards["ig_warned"] = day
