@@ -1023,7 +1023,7 @@ def _ascii(text: str) -> str:
 
 
 def team_badge(name_en: str) -> Image.Image | None:
-    """Chi3ar d l fari9 mn TheSportsDB (free key 3). Ila ma l9inahch b smiya mdbouta: None (cover kaykteb smiya)."""
+    """Chi3ar d l fari9 mn TheSportsDB (free key 123: key 3 t7bset). Ila ma l9inahch b smiya mdbouta: None (cover kaykteb smiya)."""
     q = re.sub(r"\s+", " ", name_en or "").strip()
     if not q:
         return None
@@ -1035,7 +1035,7 @@ def team_badge(name_en: str) -> Image.Image | None:
     try:
         teams = []
         for query in dict.fromkeys([q, base]):
-            r = http.get("https://www.thesportsdb.com/api/v1/json/3/searchteams.php", params={"t": query}, timeout=15)
+            r = http.get("https://www.thesportsdb.com/api/v1/json/123/searchteams.php", params={"t": query}, timeout=15)
             teams += (r.json().get("teams") or []) if r.ok else []
         for t in teams:
             names = _ascii(f"{t.get('strTeam', '')} {t.get('strTeamAlternate') or ''}")
