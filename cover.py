@@ -416,17 +416,23 @@ def layout_match_n(img: Image.Image, title: str, match: dict, crop: Crop, stock:
     if lines:
         _lines(td, lines, fnt, right, y_title, lh)
     score_f = _font("Tajawal-Black.ttf", 170)
-    td.text((615, sy + 8), str(match["home_score"]), font=score_f, fill=WHITE, anchor="mm")
-    td.text((465, sy + 8), str(match["away_score"]), font=score_f, fill=WHITE, anchor="mm")
+    # ar9am centrés 3la l ink (machi 3la metrics d font, li kayteltle3hom): nefs baseline l jouj
+    l0, t0, r0, b0 = td.textbbox((0, 0), "0", font=score_f, anchor="ls")
+    base = sy - (t0 + b0) / 2
+    for x, goals in ((615, match["home_score"]), (465, match["away_score"])):
+        g = str(goals)
+        gl, _, gr, _ = td.textbbox((0, 0), g, font=score_f, anchor="ls")
+        td.text((x - (gl + gr) / 2, base), g, font=score_f, fill=WHITE, anchor="ls")
     badges = []
     for k, cx in MATCH_COL.items():
         badge = match.get(f"{k}_badge")
         if badge is not None:
-            b = badge.copy()
-            b.thumbnail((BADGE, BADGE), Image.LANCZOS)
-            if max(b.size) < BADGE:  # chi3ar sghir: nkebbroh
-                r = BADGE / max(b.size)
-                b = b.resize((round(b.width * r), round(b.height * r)), Image.LANCZOS)
+            b = badge.convert("RGBA")
+            box = b.getchannel("A").point(lambda a: 255 if a > 24 else 0).getbbox()
+            if box:  # bla l khwa d l 7wayej (chi3ar kayji b marges): l wast howa l wast d chi3ar l7a9i9i
+                b = b.crop(box)
+            r = BADGE / max(b.size)
+            b = b.resize((max(1, round(b.width * r)), max(1, round(b.height * r))), Image.LANCZOS)
             badges.append((b, (cx - b.width // 2, y_badge + (BADGE - b.height) // 2)))
         _text(td, (cx, y_name), _cut(names[k], nfs[k], MATCH_COL_W), nfs[k], WHITE, "mm")
         for i, row in enumerate(rows[k]):
