@@ -241,7 +241,8 @@ def layout_n(img: Image.Image, title: str, category: str, crop: Crop, stock: boo
     im = Image.new("RGBA", (W, H), (*N_SHADE, 255))
     im.paste(crop(img, (W, H)).convert("RGB"), (0, 0))
     right = W - N_MARGIN
-    just = _fit_just(title, N_FONT, W - 2 * N_MARGIN, max_lines=3, lo=44)
+    just = _fit_just(title, N_FONT, W - 2 * N_MARGIN, max_lines=3, lo=58) or \
+        _fit_just(title, N_FONT, W - 2 * N_MARGIN, max_lines=3, lo=44)
     fnt, lines = just[:2] if just else _fit_title(title, N_FONT, W - 2 * N_MARGIN, STEPS_N)
     lh = round(fnt.size * 1.14)
     block = lh * len(lines)
@@ -729,12 +730,14 @@ _JOIN = set("بتثجحخسشصضطظعغفقكلمنهيئ")  # 7rouf kaytrbto 
 
 
 def _kashida(line: str, fnt, target: float, per_pos: int = 5) -> str:
-    """Kanzido tatweel (ـ) bin 7rouf mrbouta 7tta ster ywsel target (justification d l 3arbiya), mwz3a 3la l kalimat."""
+    """Kanzido tatweel (ـ) bin 7rouf mrbouta 7tta ster ywsel target (justification d l 3arbiya). Mwz3 3la ga3
+    l blayss (kol dora: tatweel wa7d f kol blasa, mn l kalimat t-twal), max per_pos f kol blasa."""
     words = line.split()
     slots = [[i for i in range(len(w) - 1) if w[i] in _JOIN and "\u0621" <= w[i + 1] <= "\u064a"
               and not (w[i] == "ل" and w[i + 1] in "اأإآ")] for w in words]  # lam-alif: ligature
-    added = [[0] * len(s) for s in slots]
-    order = sorted((k for k in range(len(words)) if slots[k]), key=lambda k: -len(words[k]))
+    added = [[0] * len(sl) for sl in slots]
+    order = [(k, j) for k in sorted(range(len(words)), key=lambda k: -len(words[k]))
+             for j in sorted(range(len(slots[k])), key=lambda j: abs(j - (len(slots[k]) - 1) / 2))]
     if not order:
         return line
 
@@ -747,19 +750,17 @@ def _kashida(line: str, fnt, target: float, per_pos: int = 5) -> str:
             out.append("".join(chars))
         return " ".join(out)
     cur = line
-    for rnd in range(per_pos):
-        for k in order:
-            sl = slots[k]
-            for j in sorted(range(len(sl)), key=lambda j: abs(j - len(sl) / 2)):  # mn l wost d l kelma
-                if added[k][j] > rnd:
-                    continue
-                added[k][j] += 1
-                nxt = build()
-                if _width(nxt, fnt) > target:
-                    added[k][j] -= 1
-                    return cur
-                cur = nxt
-                break
+    for _ in range(per_pos):
+        grew = False
+        for k, j in order:
+            added[k][j] += 1
+            nxt = build()
+            if _width(nxt, fnt) > target:
+                added[k][j] -= 1
+                continue  # blasa okhra ymken tdkhel (tatweel kay3ti nefs l 3ard, walakin n7awlo)
+            cur, grew = nxt, True
+        if not grew:
+            break
     return cur
 
 
@@ -861,11 +862,11 @@ def _draw_poster(dr, rows, right: int, top: int, maxw: int, fill=WHITE) -> int:
     return y
 
 
-KASHIDA_MAX = 6  # max d tatweel f kol blasa bin jouj 7rouf
+KASHIDA_MAX = 3  # max d tatweel f kol blasa bin jouj 7rouf (mwz3 3la ga3 l blayss)
 
 
 def _fit_just(text: str, name: str, maxw: int, max_lines: int = 4, hi: int = 100, lo: int = 54,
-              max_block: int = N_MAX_BLOCK, max_stretch: float = 0.30, max_gap: float = 0.28):
+              max_block: int = N_MAX_BLOCK, max_stretch: float = 0.32, max_gap: float = 0.5):
     """Titre b taille wa7da, justifié b7al jarida: kol ster (mn ghir l akhor) kaywsel l 3ard d l block
     (= a twal ster, ≥ 75% d maxw) b tatweel mwz3 bin l 7rouf (w chwiya d faragh bin l kalimat);
     l ster l akhor 3la l imin b tolo l 3adi. Kankhtaro akbar taille + a9al tatweel, bla ster b klma wa7da,
@@ -887,7 +888,7 @@ def _fit_just(text: str, name: str, maxw: int, max_lines: int = 4, hi: int = 100
                     continue
                 stretch = max(((bw - x) / bw for x in ws[:-1]), default=0.0)
                 if stretch <= max_stretch and (n == 1 or ws[-1] >= 0.3 * bw):
-                    cands.append((size - 220 * stretch - (8 if n == 1 and len(words) > 3 else 0)
+                    cands.append((size - 60 * stretch - (8 if n == 1 and len(words) > 3 else 0)
                                   - (12 if n > 1 and b[-1] - b[-2] == 1 else 0), fnt, lines, bw))
     cands.sort(key=lambda c: -c[0])
     for _, fnt, lines, bw in cands[:80]:
