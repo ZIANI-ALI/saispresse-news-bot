@@ -1063,12 +1063,13 @@ def team_badge(name_en: str) -> Image.Image | None:
 
 def frame_plan(img: Image.Image, size: tuple[int, int]):
     """('crop', box) mn detection d nas w wjouh (framing.py), wla None. Mcachi f img.info."""
-    key = ("_frame", img.size, size)
+    focus = img.info.get("_focus")
+    key = ("_frame", img.size, size, tuple(focus) if focus else None)
     cached = img.info.get("_frame")
     if cached and cached[0] == key:
         return cached[1]
     try:
-        p = framing.plan(img, size)
+        p = framing.plan(img, size, tuple(focus) if focus else None)
     except Exception as e:  # detection ma khassahach t7bes l bot
         log(f"[frame KO] {e.__class__.__name__}: {e}")
         p = None
@@ -2086,7 +2087,10 @@ def card_site_show(mid: int, c: dict) -> None:
     if not data:
         tg_send("⚠️ Tswira d site ma tnzlatch mn Telegram, 3awd.", reply_to=mid)
         return
-    img = site_image(Image.open(BytesIO(data)).convert("RGB"), c["site_pick"]["fit"])
+    src = Image.open(BytesIO(data)).convert("RGB")
+    if c["entries"][c["site_pick"]["k"]].get("focus"):
+        src.info["_focus"] = tuple(c["entries"][c["site_pick"]["k"]]["focus"])
+    img = site_image(src, c["site_pick"]["fit"])
     fid = _fid(card_media(mid, "photo", img, card_caption(c), card_kb(c), name="saispress-site.jpg"), "photo")
     if fid:
         with _cards_lock:
@@ -2239,7 +2243,7 @@ def card_send(c: dict, entries: list[dict], preview: bytes | None = None, mid: i
     for k, e in enumerate(entries if c["media"] else []):
         step = f"{wait} {k + 1}/{len(entries)}"
         ent = {key: e[key] for key in ("kind", "origin", "free", "credit", "stock", "title", "category", "urgent",
-                                       "hash") if key in e}
+                                       "hash", "focus") if key in e}
         ent["doc"] = _fid(card_media(mid, "document", e["cover"], step, name="saispress-post-4x5.jpg"), "document")
         if e.get("raw"):  # tswira l asliya: site 16:9 w story kaytsawbo mnha f Pack
             ent["raw"] = _fid(card_media(mid, "document", e["raw"], step, name="saispress-photo.jpg"), "document")
@@ -2550,7 +2554,13 @@ def card_pack(mid: int, c: dict) -> str:
     # tswira l asliya d cover (chi3arat ma 3ndhomch: site kayakhod tswira d cover akhor)
     def load(file_id):
         data = tg_download(file_id) if file_id else None
-        return Image.open(BytesIO(data)).convert("RGB") if data else None
+        if not data:
+            return None
+        im = Image.open(BytesIO(data)).convert("RGB")
+        for en in c["entries"]:  # chakhs l mohim (Gemini) bach crop d site / story ycentri 3lih
+            if en.get("raw") == file_id and en.get("focus"):
+                im.info["_focus"] = tuple(en["focus"])
+        return im
 
     # tswira d site: li khtar l user (🖼 Tswira d site), sinon tswira d cover (chi3arat: tswira d cover akhor)
     # tswira d site: ghir li validaha l user (🖼 Tswira d site) w 7orra / b credit; sinon site ma ytnchrch
@@ -3274,6 +3284,55 @@ def match_images(match: dict, avoid_domain: str) -> list[dict]:
     return out
 
 
+FOCUS_PROMPT = """أنت محرر صور في موقع إخباري. لكل صورة من الصور المرفقة، حدد الشخص الأهم في الخبر الذي ينبغي أن يكون في وسط صورة الغلاف:
+الشخص الذي يتسلم الجائزة أو الدرع أو الوثيقة أو الشهادة، أو المتحدث، أو الشخصية المذكورة في العنوان، أو اللاعب الذي يحتفل بالهدف.
+أعط إحداثيات مركز وجهه: x من 0 (يسار الصورة) إلى 1000 (يمين الصورة)، وy من 0 (أعلى) إلى 1000 (أسفل).
+إذا لم يكن في الصورة شخص واحد أهم بوضوح (حشد، صورة جماعية متساوية، بدون أشخاص): x = -1 وy = -1."""
+
+FOCUS_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {"points": {"type": "ARRAY", "items": {
+        "type": "OBJECT",
+        "properties": {"i": {"type": "INTEGER"}, "x": {"type": "INTEGER"}, "y": {"type": "INTEGER"}},
+        "required": ["i", "x", "y"]}}},
+    "required": ["points"],
+}
+
+
+def set_focus(picks: list[dict], item: dict, out: dict) -> None:
+    """Tsawer fihom ktar mn chakhs wa7d: Gemini kay3ti l chakhs l mohim f l khabar (li kayatsallam jai2iza...)
+    → img.info["_focus"], w l crop (framing.plan) kaydirou f l wost. Call wa7d l kol tsawer d card."""
+    cands = []
+    for ch in picks:
+        try:
+            subs = framing.subjects(ch["img"])
+        except Exception:
+            subs = None
+        if subs and len(subs) >= 2:
+            cands.append(ch)
+    if not cands:
+        return
+    jpegs = []
+    for ch in cands:
+        im = ch["img"].convert("RGB")
+        im.thumbnail((768, 768))
+        b = BytesIO()
+        im.save(b, "JPEG", quality=85)
+        jpegs.append(b.getvalue())
+    user = (f"الخبر: {item['title']}\n{out.get('instagram_title', '')}\n{(out.get('article') or '')[:500]}\n\n"
+            f"عدد الصور: {len(cands)} (من 0 إلى {len(cands) - 1})")
+    try:
+        res = gemini_json(FOCUS_PROMPT, user, FOCUS_SCHEMA, 0.0, images=jpegs, strong=False)
+    except GeminiError as e:
+        log(f"[focus KO] {str(e)[:120]}")
+        return
+    for p in res.get("points") or []:
+        i, x, y = p.get("i"), p.get("x", -1), p.get("y", -1)
+        if isinstance(i, int) and 0 <= i < len(cands) and 0 <= x <= 1000 and 0 <= y <= 1000:
+            cands[i]["img"].info["_focus"] = (x / 1000, y / 1000)
+            log(f"[focus] tswira {cands[i]['origin']}: chakhs l mohim f x={x / 10:.0f}% y={y / 10:.0f}%")
+
+
 def build_covers(item: dict, out: dict, img, small, upscaled: bool, urgent: bool = False,
                  pics: dict | None = None) -> list[dict]:
     """Tsawer (source, chakhsiya, 7orra / idara) → covers Instagram 4:5 + tswira d site 16:9 l kol wa7da.
@@ -3388,6 +3447,8 @@ def build_covers(item: dict, out: dict, img, small, upscaled: bool, urgent: bool
             log("[cover] bla tswira 7orra → cover b titre (l site)")
         except Exception as e:
             log(f"[cover KO] bla tswira: {e.__class__.__name__}: {e}")
+    if not NO_AI:
+        set_focus(picks, item, out)
     for ch in picks:
         try:
             data, kind = cover.make_post(ch["img"], out["instagram_title"], out.get("category", ""), crop_to,
@@ -3402,7 +3463,7 @@ def build_covers(item: dict, out: dict, img, small, upscaled: bool, urgent: bool
                         "hash": f"{ch['hash']:016x}" if ch["hash"] is not None else None,
                         "free": ch["stock"] or ch["origin"] == "rasmiya", "credit": ch["credit"],
                         "stock": ch["stock"], "title": out["instagram_title"], "category": out.get("category", ""),
-                        "urgent": urgent})
+                        "urgent": urgent, "focus": ch["img"].info.get("_focus")})
     entries.sort(key=lambda en: en["kind"] == "text")  # covers b tswira l owlin (a7san l Instagram)
     if match and (match.get("home_badge") is not None or match.get("away_badge") is not None):
         try:

@@ -105,9 +105,18 @@ def subjects(img: Image.Image) -> list[tuple] | None:
     kbar (portrait): (x1, y1, x2, y2, wazn, mflou, x d l wjeh | None).
     Wazn = mesa7a × (wjeh ban) × (wadi7 machi mflou).
     None ila ma kaynch detecteur."""
+    cached = img.info.get("_subs")
+    if cached and cached[0] == img.size:
+        return cached[1]
     det = _load()
     if det is None:
         return None
+    out = _subjects(det, img)
+    img.info["_subs"] = (img.size, out)
+    return out
+
+
+def _subjects(det, img: Image.Image):
     a = np.asarray(img.convert("RGB"))
     h, w = a.shape[:2]
     try:
@@ -139,13 +148,26 @@ def subjects(img: Image.Image) -> list[tuple] | None:
             for o in out]
 
 
-def plan(img: Image.Image, size: tuple[int, int]):
+def plan(img: Image.Image, size: tuple[int, int], focus: tuple[float, float] | None = None):
     """('crop', box) wla None (bla detection / bla nas: l methode l 9dima). Box b nefs ratio d l format:
-    nas yla ma dkhlouch kamlin, kankhtaro li dkhlou kamlin (wadi7in 9bel), bla ma n9te3o 7tta wa7d f nossou."""
+    nas yla ma dkhlouch kamlin, kankhtaro li dkhlou kamlin (wadi7in 9bel), bla ma n9te3o 7tta wa7d f nossou.
+    focus: (x, y) 0..1 d l chakhs l mohim f l khabar (Gemini: li kayatsallam jai2iza, li kayhder...):
+    howa li kaykoun f l wost d l crop, w l khrin ghir ila dkhlou."""
     subs = subjects(img)
+    W, H = img.size
+    if focus and not subs:  # bla detection: ghir ncentriw 3la l point
+        subs = [(focus[0] * W - 0.1 * W, 0, focus[0] * W + 0.1 * W, H, 1.0, False, focus[0] * W)]
     if not subs:
         return None
-    W, H = img.size
+    key = None
+    if focus:
+        fx, fy = focus[0] * W, focus[1] * H
+        inside = [s for s in subs if s[0] <= fx <= s[2] and s[1] <= fy <= s[3]]
+        key = min(inside, key=lambda s: (s[2] - s[0]) * (s[3] - s[1])) if inside else \
+            min(subs, key=lambda s: abs((s[0] + s[2]) / 2 - fx))
+        total0 = sum(s[4] for s in subs)
+        subs = [(*s[:4], s[4] + 3 * total0, *s[5:]) if s is key else s for s in subs]
+        key = subs[[i for i, s in enumerate(subs) if s[4] > 3 * total0][0]]
     ratio = size[0] / size[1]
     total = sum(s[4] for s in subs)
     if W / H > ratio:  # 3rida: n9elbo 3la x
@@ -171,6 +193,8 @@ def plan(img: Image.Image, size: tuple[int, int]):
             cx = x + cw / 2
             mass = sum(s[4] * (s[0] + s[2]) / 2 for s in subs if s[0] >= x - 5 and s[2] <= x + cw + 5)
             mc = mass / kept if kept else W / 2
+            if key is not None:  # l mohim f l wost (machi wast d jma3a)
+                mc = key[6] if key[6] is not None else (key[0] + key[2]) / 2
             sc = kept - 2.0 * cut - 0.15 * total * abs(cx - mc) / cw
             if sc > best_sc:
                 best, best_sc = x, sc
