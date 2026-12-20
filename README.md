@@ -18,6 +18,8 @@ Ila Gemini ma jawebch (quota): card katsifet b tswira d source + "⏳", w mlli y
 
 **Ghir l mohim:** Gemini kay3ti l kol khabar note d ahamiya mn 10. Kolchi li 3ndo `MIN_SCORE` (8) wla ktar kaytsifet bla 7add (bla limite f sa3a). `HIGH_SCORE` (8): ghir l 9-10 (> 8) kaykounou 3ajil. Tqder tbdel had l ar9am men Variables.
 
+**Taqs:** akhbar d taqs (category طقس, wla bla category w 3onwan fih أمطار / نشرة إنذارية / الطقس...) ma kaytsiftouch ghir ila l 3onwan wla nass fih **المديرية العامة للأرصاد الجوية** (wla DGM / Maroc Météo). Judge (Gemini) kay3tihom 1, w l code kayt2ekked (`weather_not_dgm` f `bot.py`). Khabar d taqs wsel ghir b 3onwan: kaytsna nass mn source okhra 9bel ma yqarer. Fayadanat / dahaya (category حوادث) kaytsifto 3adi. Maqal dyalk (`/maqal`) ma kaytfiltrach.
+
 **Akhbar dawliya:** sources b `"intl": true` (سكاي نيوز عربية، بي بي سي عربي; الجزيرة w فرانس 24 m7bousin: feed bati2). Sources machi mgharba kaytsifet mnhom **ghir score 10/10** (`INTL_MIN_SCORE`); sources mgharba: score >= `MIN_SCORE` (8).
 
 **Kora:** sources رياضة (هسبورت، سكاي نيوز عربية رياضة، ماركا ريال مدريد/برشلونة، آس، موندو ديبورتيفو برشلونة/ريال مدريد). Gemini (judge) kay3ref l khabar dyal kora (`football`) w kay3tih score b slom khas: 8 = natija d l mountakhab, ay match d l Botola, l fera9 l maghribiya f Afri9ya, l mountakhabat l kbar, transfer d la3ib maghribi wla star, akhbar kbar d Real/Barça; 7 = akhbar Real/Barça dyal Marca, akhbar l fera9 l maghribiya, la3ibin maghariba f Oropa. Kora kattsifet mn 7+ 7tta ila kant dawliya.
@@ -88,7 +90,8 @@ DRY_RUN=1 GEMINI_API_KEY=... python bot.py
 
 Kol card fiha covers **Post Instagram** wajdin (1080×1350, f Pack kayjiw document = quality kamla), msawbin b `cover.py`:
 
-- **Forme A** (l 3adiya): tswira l fo9 katdoub f navy, titre kbir, catégorie gold. Tswira katkbar/katsghar 3la 7sab toul d titre.
+- **Forme N** (l 3adiya daba, style breaking news): tswira 3amra l post kamel, dégradé mdlam l t7t, titre kbir byed l t7t 3la l imin, `#catégorie` dahbi fo9 titre, logo l fo9. **3ajil**: nefs N b label 7mer «عاجل» blast catégorie.
+- **Forme A** (9dima, ma b9atch f make_post): tswira l fo9 katdoub f navy, titre kbir, catégorie gold. Tswira katkbar/katsghar 3la 7sab toul d titre.
 - **Forme 3ajil**: forme A b pill "عاجل" 7amra w bar 7mer blast gold. Ila Gemini (judge) qal l khabar 3ajil (urgent) w score 9-10 (> `HIGH_SCORE`), kaydkhel blast A/D.
 - **Forme match** (b7al Marca, bla titre): ghir ila l mawdou3 l asasi d l khabar howa natija d match sala (`match_result` = true; machi tasnif FIFA, tasri7at, ta7lil fih natija). Gemini kay3ti `match`: l fer9an, l ahdaf, li sjlou, l mosaba9a, smiya b l anglais): tswira 3amra, score kbir, chi3arat d l fer9an (TheSportsDB; ila ma tl9ach, kattketeb smiya kbira), li sjlou ta7t kol fari9. L fari9 l awel 3la limen. Kaydkhel blast A/D (w b l 7mer ila 3ajil).
 - **Forme D**: tswira 3amra l post + cadre gold. Ghir ila tswira l asliya HD (bla AI, zoom ≤ 1.15) w machi 3rida bzaf (w/h ≤ 1.35) w titre ≤ 3 stoura.

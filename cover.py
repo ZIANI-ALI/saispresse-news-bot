@@ -1,8 +1,10 @@
 """Cover Instagram dyal Saispress (1080x1350): tswira + titre + logo, b l alwan dyal l brand.
 
 Les formes:
-  V: (l forme l 3adiya daba) tswira fo9 khatt dahbi mqad, panel navy kowli ta7to, catégorie rakba
-     3la l khatt, titre byed, footer. 3ajil: nefs V b l a7mar.
+  N: (l forme l 3adiya daba) breaking news: tswira 3amra, dégradé mdlam l t7t, titre kbir byed,
+     label 7mer «عاجل» (3ajil) wla #catégorie dahbi fo9 titre, logo l fo9.
+  V: (forme 9dima) tswira fo9 khatt dahbi mqad, panel navy kowli ta7to, catégorie rakba
+     3la l khatt, titre byed, footer. 3ajil: nefs V b l a7mar (ma b9atch f make_post).
   A/D: l formes l 9dam (ma b9awch kaykhdmo f make_post).
   A: tswira l fo9 katdoub f navy, titre kbir ta7tha (l forme l 3adiya, katkhdem m3a ay tswira).
   D: tswira 3amra l post kamel, cadre gold, titre f boîte navy (ghir ila tswira twila w HD).
@@ -221,6 +223,54 @@ def layout_v(img: Image.Image, title: str, category: str, crop: Crop, stock: boo
     im.alpha_composite(lg, (W - lg.width - 50, 46))
     if stock:
         _stock_label(dr, (50, 83))
+    return im
+
+
+STEPS_N = [(2, 96, 80), (3, 96, 66), (4, 66, 54)]
+N_SHADE = (6, 10, 24)  # dégradé (k7el mnavy)
+N_MARGIN, N_BOTTOM = 64, 92
+
+
+def layout_n(img: Image.Image, title: str, category: str, crop: Crop, stock: bool,
+             urgent: bool = False) -> Image.Image:
+    """N (breaking news, l forme l 3adiya daba): tswira 3amra l post kamel, dégradé mdlam l t7t,
+    titre kbir byed l t7t 3la l imin, label 7mer «عاجل» (wla #catégorie b dahbi) fo9 titre, logo l fo9."""
+    im = Image.new("RGBA", (W, H), (*N_SHADE, 255))
+    im.paste(crop(img, (W, H)).convert("RGB"), (0, 0))
+    right = W - N_MARGIN
+    fnt, lines = _fit_title(title, "Tajawal-ExtraBold.ttf", W - 2 * N_MARGIN, STEPS_N)
+    lh = round(fnt.size * 1.12)
+    y_text = H - N_BOTTOM - lh * len(lines)
+    lab = "عاجل" if urgent else (f"#{category}" if category else "")
+    lab_h = 64 if lab else 0
+    y_lab = y_text - 26 - lab_h
+    # dégradé: men ~42% (wla 340px fo9 l label) 7tta l label, w mn tma mdlam bzaf 7tta l t7t
+    top = min(round(H * 0.42), y_lab - 340)
+    im.alpha_composite(_vgrad(W, y_lab - top, N_SHADE, 0, 175, 1.3), (0, top))
+    im.alpha_composite(_vgrad(W, H - y_lab, N_SHADE, 175, 250, 0.8), (0, y_lab))
+    im.alpha_composite(_vgrad(W, 240, (0, 0, 0), 120, 0), (0, 0))  # bach yban l logo
+    # titre + shadow r9i9
+    txt = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    _lines(ImageDraw.Draw(txt), lines, fnt, right, y_text, lh)
+    sh = Image.new("RGBA", (W, H), (*N_SHADE, 0))
+    sh.putalpha(txt.getchannel("A").point(lambda a: a * 0.55).filter(ImageFilter.GaussianBlur(8)))
+    im.alpha_composite(sh, (0, 3))
+    im.alpha_composite(txt)
+    dr = ImageDraw.Draw(im)
+    if lab:
+        lf = _font("Tajawal-ExtraBold.ttf" if urgent else "Tajawal-Bold.ttf", 40)
+        tw, pad, x1 = _width(lab, lf), 26, right
+        if urgent:
+            dr.rectangle((x1 - tw - 2 * pad, y_lab, x1, y_lab + lab_h), fill=RED)
+            col = WHITE
+        else:
+            dr.rectangle((x1 - 8, y_lab, x1, y_lab + lab_h), fill=GOLD)
+            x1, col = x1 - 8, GOLD_L
+        _text(dr, (x1 - pad, y_lab + lab_h / 2 + 3), lab, lf, col, "rm")
+    lg = _logo(100)
+    im.alpha_composite(lg, (right - lg.width, 52))
+    if stock:
+        _stock_label(dr, (N_MARGIN, 102))
     return im
 
 
@@ -632,10 +682,10 @@ def make_post(img: Image.Image, title: str, category: str, crop: Crop,
     if match:  # natija d match: cover dyal score
         return _jpeg(layout_match(img, title, match, crop, stock, urgent)), "match"
     category = clean_title(category)[:20]
-    if urgent:  # 3ajil: V b l a7mar
-        return _jpeg(layout_v(img, title, category, crop, stock, urgent=True)), "3ajil"
-    # A/D (layout_a, layout_d, choose_layout) b9aw ghir ila bghina nrj3o liha
-    return _jpeg(layout_v(img, title, category, crop, stock)), "V"
+    if urgent:  # 3ajil: N b label 7mer
+        return _jpeg(layout_n(img, title, category, crop, stock, urgent=True)), "3ajil"
+    # V/A/D (layout_v, layout_a, layout_d, choose_layout) b9aw ghir ila bghina nrj3o liha
+    return _jpeg(layout_n(img, title, category, crop, stock)), "N"
 
 
 SW, SH = 1080, 1920  # story 9:16

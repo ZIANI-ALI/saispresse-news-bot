@@ -1508,6 +1508,7 @@ JUDGE_PROMPT = """أنت رئيس تحرير موقع إخباري مغربي ع
 - 7-8: خبر مهم يهم شريحة واسعة: تعيينات كبرى، قضايا أمنية أو قضائية لافتة، مستجدات سياسية مهمة، نشرات إنذارية للطقس، اقتصاد وخدمات، قصص مجتمعية مرشحة للانتشار.
 - 4-6: خبر عادي: أنشطة رسمية روتينية، بلاغات حزبية عادية، أخبار محلية محدودة، رياضات أخرى غير كرة القدم.
 - 1-3: لا يستحق: مقالات رأي وأعمدة، برقيات تهنئة وتعزية روتينية، ندوات ومهرجانات، علاقات عامة وإشهار.
+أخبار الطقس (نشرات إنذارية، توقعات، أمطار، ثلوج، حرارة، رياح، أحوال الجو): أعطها 1 إلا إذا كانت المعلومة صادرة عن المديرية العامة للأرصاد الجوية المغربية (مذكورة صراحة في العنوان أو النص)؛ أما توقعات المواقع والتطبيقات والصفحات والخبراء والهواة فلا تُنشر.
 الأخبار الدولية (لا علاقة مباشرة لها بالمغرب): قيّمها حسب وزنها عالمياً وعربياً:
 - 9-10: حدث عالمي كبير: حرب أو تصعيد عسكري كبير، كارثة كبرى، وفاة أو سقوط زعيم، قرار تاريخي.
 - 8: تطور دولي بارز يتابعه الجمهور العربي: قرار مهم لزعيم أو حكومة كبرى، تطور لافت في نزاع قائم (غزة، إيران، أوكرانيا...)، حدث يمس الجالية المغربية أو المسافرين.
@@ -3278,6 +3279,26 @@ def serper_check(state: dict) -> None:
     serper_paused = bool(state.get("serper_out")) and time.time() - state["serper_out"] < SERPER_RETRY_HOURS * 3600
 
 
+WEATHER_RE = re.compile(r"الطقس|أحوال الجو|حالة الجو|نشرة إنذارية|نشرة خاصة|تساقطات|الأمطار|أمطار|زخات|الثلوج|ثلوج"
+                        r"|درجات الحرارة|موجة حر|موجة برد|رياح قوية|هبات رياح|عاصفة|منخفض جوي|الأرصاد")
+DGM_RE = re.compile(r"المديرية العامة للأرصاد|مديرية الأرصاد|الأرصاد الجوية الوطنية|المديرية الوطنية للأرصاد"
+                    r"|الأرصاد الجوية المغربية|الأرصاد الجوية بالمغرب|Direction g[ée]n[ée]rale de la m[ée]t[ée]orologie"
+                    r"|\bDGM\b|Maroc ?M[ée]t[ée]o|marocmeteo", re.I)
+
+
+def weather_not_dgm(it: dict, v: dict, text: str = "") -> bool:
+    """Khabar d taqs (category طقس, wla bla category w kalimat d taqs f 3onwan) li ma jach mn l Mudiriya l 3amma d l Arsad
+    l Jawiya (DGM): ma kaytsiftch. Maqal dyalk (/maqal) ma kaytfiltrach."""
+    if it.get("manual"):
+        return False
+    cat = (v.get("hints") or {}).get("category") or ""
+    if cat != "طقس" and (cat or not WEATHER_RE.search(it["title"])):  # fayadanat f حوادث: kaytsifto
+        return False
+    body = " ".join((it["title"], html_to_text(it.get("content_html") or it.get("summary_html") or "")[:3000],
+                     text[:3000]))
+    return not DGM_RE.search(body)
+
+
 def handle_judged(state: dict, it: dict, v: dict, today: str) -> tuple[dict | None, int]:
     """Khabar b jawab d judge: kaytsifet wla la. Kayrja3 (story dyalo bach l b9iya y3arfo tkrar, 1 ila tsifet)."""
     dup, score, intl, urgent, foot = v["dup"], v["score"], v["intl"], v["urgent"], v["foot"]
@@ -3306,6 +3327,21 @@ def handle_judged(state: dict, it: dict, v: dict, today: str) -> tuple[dict | No
         save_state(state)
         return story, 0
     data = ("", []) if NO_AI else article_data(it)
+    if weather_not_dgm(it, v, data[0]) and not (waiting and waiting.get("sent")):
+        if NO_AI or len(data[0]) >= MIN_TEXT_FOR_AI:  # nass kayn w ma fihch l Arsad: ma kaytsiftch
+            log(f"[taqs machi mn l Arsad (DGM)] {it['source']}: {it['title'][:70]}")
+            if waiting:
+                return dup, 0
+            story = remember_story(state, it)
+            save_state(state)
+            return story, 0
+        if waiting:  # ghir 3onwan: kantsnaw nass (source okhra) bach n3arfo wach mn l Arsad
+            return dup, 0
+        story = remember_story(state, it, {"score": score, "intl": intl, "urgent": urgent, "foot": foot,
+                                           "sent": False})
+        save_state(state)
+        log(f"[taqs bla nass, kantsna n3ref l source] {it['source']}: {it['title'][:70]}")
+        return story, 0
     if not NO_AI and len(data[0]) < MIN_TEXT_FOR_AI:  # ghir l 3onwan
         if waiting:
             log(f"[mazal bla nass {score}/10] {it['source']}: {it['title'][:70]}")
