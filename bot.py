@@ -876,6 +876,33 @@ def ddg_person_image(name: str, avoid_domain: str = "") -> tuple[Image.Image, st
     return None
 
 
+def web_event_image(title: str, avoid_domain: str = "") -> tuple[Image.Image, str] | None:
+    """Tswira HD d l 7adat mn l web (Bing, mn ba3d DuckDuckGo) b 3onwan d l khabar: ghir l Instagram
+    (copyright: l journalistes 3ndhom autorisation), ma katmchich l site. Titre d tswira khasso ychark
+    f 2 kalimat 3la l a9al m3a l 3onwan (bach ma tjich tswira bla 3ala9a)."""
+    want = title_tokens(title)
+    if len(want) < 2:
+        return None
+    results = []
+    for backend in ("bing", "duckduckgo"):
+        try:
+            from ddgs import DDGS
+            results = DDGS(timeout=20).images(title, safesearch="moderate", max_results=30, backend=backend)
+            if results:
+                break
+        except Exception as e:
+            log(f"[{backend} img KO] {e.__class__.__name__}: {str(e)[:100]}")
+    results = [x for x in results if x.get("image") and int(x.get("width") or 0) >= 1000
+               and int(x.get("height") or 0) >= 650 and avoid_domain not in (urlparse(x.get("url") or "").netloc or "-")
+               and len(want & title_tokens(x.get("title") or "")) >= 2]
+    for x in results[:5]:
+        img = download_image(x["image"])
+        if img and img.width >= 1000 and not pub_img(dhash(img)):
+            return img, f"{x.get('source') or urlparse(x.get('url') or '').netloc} · {img.width}×{img.height}"
+    log(f"[web img] walou HD l 7adat: {title[:60]}")
+    return None
+
+
 def google_person_image(name: str, avoid_domain: str = "", name_en: str = "") -> tuple[Image.Image, str] | None:
     """Tswira HD dyal chakhsiya: DuckDuckGo l owel (mjani), ila walou Google Images (via Serper, credits).
     Tsawer 3endhom copyright: référence."""
@@ -1899,20 +1926,23 @@ def card_caption(c: dict) -> str:
         e = ents[sp["k"]]
         lines.append(f"🌐 <b>Tswira d site</b> {cands.index(sp['k']) + 1}/{len(cands)} · tswira: {esc(e['origin'])} · "
                      + ("🔲 kamla" if sp["fit"] else "✂️ m9tou3a 16:9"))
-        lines.append("✅ Tswira 7orra, msmou7 tnchrha" if e["free"] else "⚠️ Tswira 3endha copyright (référence)")
+        lines.append("✅ Tswira 7orra / b credit (msmou7 f site)")
         if e.get("credit"):
             lines.append(esc(e["credit"][:200]))
     elif ents:
         k = c["chosen"] if c["chosen"] is not None else c["i"]
         e = ents[k]
         lines.append(f"🖼 Cover {k + 1}/{len(ents)} · forme {esc(e['kind'])} · tswira: {esc(e['origin'])}")
-        lines.append("✅ Tswira 7orra, msmou7 tnchrha" if e["free"]
-                     else "⚠️ Tswira 3endha copyright (référence)")
+        lines.append("✅ Tswira 7orra (Instagram + site)" if e["free"]
+                     else "📸 Tswira b copyright: Instagram ghir (machi site)")
         if e.get("credit"):
             lines.append(esc(e["credit"][:200]))
-        if c["chosen"] is not None and c.get("site_pick"):
+        if c["chosen"] is not None and c.get("site_ok") and c.get("site_pick"):
             sp = c["site_pick"]
-            lines.append(f"🌐 Tswira d site: {esc(ents[sp['k']]['origin'])} · " + ("🔲 kamla" if sp["fit"] else "✂️ m9tou3a"))
+            lines.append(f"🌐 Tswira d site ✅: {esc(ents[sp['k']]['origin'])} · " + ("🔲 kamla" if sp["fit"] else "✂️ m9tou3a"))
+        elif c["chosen"] is not None and c["nass"] and c["opts"]["site"]:
+            lines.append("🌐 Tswira d site: mazal ma tvalidatch (🖼 Tswira d site)" if site_cands(c)
+                         else "🌐 Ma kayna 7tta tswira 7orra l site")
     elif c.get("preview"):
         lines.append("🖼 Tswira d l source (mazal bla cover)")
     notes = list(c["notes"])
@@ -1950,7 +1980,8 @@ def card_kb(c: dict) -> dict:
         else:
             auto = ig_ready() or bool(SITE_PUBLISH_URL and BOT_PUBLISH_SECRET)
             rows.append([b("🔁 Pack 3awtani" if c.get("published") else "🚀 Publier" if auto else "📦 Pack final", "pub")])
-            rows.append([b("↩️ Bddel cover", "bk")] + ([b("🖼 Tswira d site", "sp")] if site_cands(c) else []))
+            rows.append([b("↩️ Bddel cover", "bk")] + ([b(("✅ " if c.get("site_ok") else "🖼 ") + "Tswira d site", "sp")]
+                                                       if site_cands(c) else []))
     texts = ([b("📄 النسخة 1", "nas")] if c["nass"] else []) + ([b("📝 Caption", "cap")] if c["caption"] else [])
     if texts:
         rows.append(texts)
@@ -1958,8 +1989,9 @@ def card_kb(c: dict) -> dict:
 
 
 def site_cands(c: dict) -> list[int]:
-    """Covers li 3ndhom tswira asliya (chi3arat la): homa li y9dro ykounou tswira d site."""
-    return [k for k, e in enumerate(c["entries"]) if e.get("raw")]
+    """Tsawer li y9dro ykounou tswira d site: ghir 7orra / b credit (Pexels, Openverse, rasmiya, idara, design),
+    machi copyright (source, Google, web: Instagram ghir)."""
+    return [k for k, e in enumerate(c["entries"]) if e.get("raw") and e.get("free")]
 
 
 def _site_key(c: dict) -> str:
@@ -2438,10 +2470,11 @@ def card_pack(mid: int, c: dict) -> str:
         return Image.open(BytesIO(data)).convert("RGB") if data else None
 
     # tswira d site: li khtar l user (🖼 Tswira d site), sinon tswira d cover (chi3arat: tswira d cover akhor)
-    sp = c.get("site_pick")
-    se = c["entries"][sp["k"]] if sp else (e if e.get("raw") else next((x for x in c["entries"] if x.get("raw")), e))
+    # tswira d site: ghir li validaha l user (🖼 Tswira d site) w 7orra / b credit; sinon site ma ytnchrch
+    sp = c.get("site_pick") if c.get("site_ok") else None
+    se = c["entries"][sp["k"]] if sp and sp["k"] in site_cands(c) else None
     fit = bool(sp and sp["fit"])
-    raw = load(se.get("raw")) if "Site" in want else None
+    raw = load(se.get("raw")) if "Site" in want and se else None
     story_raw = raw if se is e else None
     if "Story" in want and e.get("raw") and story_raw is None:
         story_raw = load(e["raw"])
@@ -2507,7 +2540,7 @@ def card_pack(mid: int, c: dict) -> str:
             (f" · ⚠️ {esc(err)} → f l pack" if err else "") + (f" · 📊 {quota[0]}/{quota[1]} f 24h" if quota else "")
 
     if not again:
-        mark_pub(e.get("hash") if {"Post", "Story"} & set(want) else None, se.get("hash") if "Site" in want else None)
+        mark_pub(e.get("hash") if {"Post", "Story"} & set(want) else None, (se or {}).get("hash") if "Site" in want else None)
     with _cards_lock:
         c["published"] = c.get("published") or time.time()
     if manual:
@@ -2640,8 +2673,8 @@ def on_callback(q: dict) -> None:
         card_show(mid, c)
     elif act == "sp" and c["chosen"] is not None and site_cands(c) and not c.get("site_mode"):
         with _cards_lock:
-            if not c.get("site_pick"):
-                k = c["chosen"] if c["entries"][c["chosen"]].get("raw") else site_cands(c)[0]
+            if not c.get("site_pick") or c["site_pick"]["k"] not in site_cands(c):
+                k = c["chosen"] if c["chosen"] in site_cands(c) else site_cands(c)[0]
                 c["site_pick"] = {"k": k, "fit": False}
             c["site_mode"], c["confirm"] = True, False
         tg_answer(q)
@@ -2657,7 +2690,7 @@ def on_callback(q: dict) -> None:
         card_site_show(mid, c)
     elif act == "sok" and c.get("site_mode"):
         with _cards_lock:
-            c["site_mode"] = False
+            c["site_mode"], c["site_ok"] = False, True
         tg_answer(q, "✅ Tswira d site mkhtara")
         card_show(mid, c, media_change=True)
     elif act == "bk" and c["chosen"] is not None:
@@ -2680,6 +2713,18 @@ def on_callback(q: dict) -> None:
             return
         if c["packs"] and time.time() - c["packs"][-1] < 20:
             tg_answer(q, "Deja tsifet.")
+            return
+        if o["site"] and c["nass"] and not c.get("published") and not c.get("site_url") and not c.get("site_ok"):
+            if not site_cands(c):  # bla tswira 7orra: site ma ytnchrch b tswira b copyright
+                tg_answer(q, "🌐 Ma kayna 7tta tswira 7orra l site: 7iyed ✅ Site (wla nchr l site b l yed).")
+                return
+            with _cards_lock:  # site: tswira katvalida bo7dha 9bel nchr
+                if not c.get("site_pick") or c["site_pick"]["k"] not in site_cands(c):
+                    k = c["chosen"] if c["chosen"] in site_cands(c) else site_cands(c)[0]
+                    c["site_pick"] = {"k": k, "fit": False}
+                c["site_mode"], c["confirm"] = True, False
+            tg_answer(q, "🌐 Validi tswira d site 9bel (✅ Hadi l site), mn ba3d 🚀 Publier.")
+            card_site_show(mid, c)
             return
         site_auto = bool(SITE_PUBLISH_URL and BOT_PUBLISH_SECRET and o["site"] and c["nass"])
         if ((ig_ready() and (o["post"] or o["story"])) or site_auto) and not c.get("published"):  # nchr public: ta2kid
@@ -3109,6 +3154,15 @@ def build_covers(item: dict, out: dict, img, small, upscaled: bool, urgent: bool
             img_p, p_src = person
             choices.append({"img": img_p, "native": img_p.size, "up": False, "stock": False, "origin": "Google",
                             "credit": f"Tswira HD dyal {person_name} (web) · {p_src}"})
+    # Instagram: ila ma kaynach tswira d source HD wla chakhsiya, tswira d l 7adat mn l web (copyright: Instagram ghir)
+    has_real = any(ch["origin"] in ("rasmiya", "Google") or (ch["origin"] == "source" and min(ch["native"]) >= 600)
+                   for ch in choices)
+    if not has_real and not NO_AI:
+        web = web_event_image(item["title"], urlparse(item["link"]).netloc.removeprefix("www."))
+        if web:
+            img_w, w_src = web
+            choices.append({"img": img_w, "native": img_w.size, "up": False, "stock": False, "origin": "web",
+                            "credit": f"Tswira d l 7adat (web) · {w_src}"})
     # cover d score ghir ila l khabar 3la natija d match (machi tasnif FIFA wla tasri7 fih natija)
     match = cover.valid_match(out.get("match")) if out.get("match_result") is True else None
     if match:  # natija d match: chi3arat d l fer9an (smiya d l Botola 9bel smiya d Gemini)
@@ -3160,17 +3214,19 @@ def build_covers(item: dict, out: dict, img, small, upscaled: bool, urgent: bool
     real = [ch for ch in choices if not ch["stock"]]
     person = next((ch for ch in real if ch["origin"] in ("rasmiya", "Google")), None)
     source = next((ch for ch in real if ch["origin"] == "source" and min(ch["native"]) >= 600), None)
-    picks = [ch for ch in (source, person) if ch] or real[:1]
+    web = next((ch for ch in real if ch["origin"] == "web"), None)
+    picks = [ch for ch in (source, person, web) if ch] or real[:1]
     picks += [ch for ch in choices if ch["stock"]][:N_FREE - bool(person)]
     entries = []
-    if not picks:  # bla source, bla chakhsiya, bla 7orra >= IMG_MIN_SCORE: cover b titre kbir (bla tswira)
+    # site katakhod ghir tswira 7orra / b credit: ila 7tta pick machi 7orra, cover b titre (design) zayda l site
+    if not any(ch["stock"] or ch["origin"] == "rasmiya" for ch in picks):
         try:
             title, cat = out["instagram_title"], out.get("category", "")
             entries.append({"cover": cover.make_text_post(title, cat, urgent), "raw": cover.make_text_site(title, cat, urgent),
                             "kind": "text", "origin": "bla tswira", "hash": None, "free": True,
                             "credit": "Bla tswira: cover b titre (design Saispress)", "stock": False, "title": title,
                             "category": cat, "urgent": urgent})
-            log("[cover] bla 7tta tswira → cover b titre kbir")
+            log("[cover] bla tswira 7orra → cover b titre (l site)")
         except Exception as e:
             log(f"[cover KO] bla tswira: {e.__class__.__name__}: {e}")
     for ch in picks:
@@ -3188,6 +3244,7 @@ def build_covers(item: dict, out: dict, img, small, upscaled: bool, urgent: bool
                         "free": ch["stock"] or ch["origin"] == "rasmiya", "credit": ch["credit"],
                         "stock": ch["stock"], "title": out["instagram_title"], "category": out.get("category", ""),
                         "urgent": urgent})
+    entries.sort(key=lambda en: en["kind"] == "text")  # covers b tswira l owlin (a7san l Instagram)
     if match and (match.get("home_badge") is not None or match.get("away_badge") is not None):
         try:
             data = cover.make_badges_post(out["instagram_title"], match, urgent)
