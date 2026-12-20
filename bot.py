@@ -892,7 +892,13 @@ SERPER_RETRY_HOURS = 6
 SERPER_LOW = 100   # alert ila b9aw <= hadchi (compteur)
 
 
-def ddg_person_image(name: str, avoid_domain: str = "") -> tuple[Image.Image, str] | None:
+def _groups_ok(title: str, groups: list[set] | None) -> bool:
+    """groups: titre d tswira khasso yjib kelma mn kol groupe (la3ib: smiya + fari9)."""
+    return not groups or all(g & title_tokens(title or "") for g in groups)
+
+
+def ddg_person_image(name: str, avoid_domain: str = "", groups: list[set] | None = None
+                     ) -> tuple[Image.Image, str] | None:
     """Tswira HD dyal chakhsiya men Bing/DuckDuckGo Images (lib ddgs: mjani, bla key).
     Tsawer 3endhom copyright: référence."""
     results = []
@@ -909,7 +915,7 @@ def ddg_person_image(name: str, avoid_domain: str = "") -> tuple[Image.Image, st
     # tartib d DuckDuckGo (relevance) kayb9a; titre khasso yjib smiya (bla sites ghriba)
     results = [x for x in results if x.get("image") and int(x.get("width") or 0) >= 1000
                and int(x.get("height") or 0) >= 700 and avoid_domain not in (urlparse(x.get("url") or "").netloc or "-")
-               and words and words[-1] in norm(x.get("title") or "")]
+               and words and words[-1] in norm(x.get("title") or "") and _groups_ok(x.get("title"), groups)]
     results = sorted(results[:6], key=_pixels, reverse=True)  # a7san quality mn bin l mnasbin
     for x in results[:5]:
         img = download_image(x["image"])
@@ -954,14 +960,15 @@ def web_event_image(title: str, avoid_domain: str = "", groups: list[set] | None
     return None
 
 
-def google_person_image(name: str, avoid_domain: str = "", name_en: str = "") -> tuple[Image.Image, str] | None:
+def google_person_image(name: str, avoid_domain: str = "", name_en: str = "",
+                        groups: list[set] | None = None) -> tuple[Image.Image, str] | None:
     """Tswira HD dyal chakhsiya: DuckDuckGo l owel (mjani), ila walou Google Images (via Serper, credits).
     Tsawer 3endhom copyright: référence."""
     global serper_calls, serper_dead, serper_ok
     if not name.strip():
         return None
-    found = ddg_person_image(name, avoid_domain) or \
-        (ddg_person_image(name_en, avoid_domain) if name_en.strip() and name_en.strip() != name.strip() else None)
+    found = ddg_person_image(name, avoid_domain, groups) or \
+        (ddg_person_image(name_en, avoid_domain, groups) if name_en.strip() and name_en.strip() != name.strip() else None)
     if found or not SERPER_KEY or serper_paused or serper_dead:
         return found
     log(f"[web img] Bing/DuckDuckGo walou -> Serper l '{name}'")
@@ -980,7 +987,8 @@ def google_person_image(name: str, avoid_domain: str = "", name_en: str = "") ->
         log(f"[google img KO] {e.__class__.__name__} {getattr(e.response, 'status_code', '')}")
         return None
     results = [x for x in results if x.get("imageUrl") and int(x.get("imageWidth") or 0) >= 1000
-               and int(x.get("imageHeight") or 0) >= 700 and avoid_domain not in (x.get("domain") or "-")]
+               and int(x.get("imageHeight") or 0) >= 700 and avoid_domain not in (x.get("domain") or "-")
+               and _groups_ok(x.get("title"), groups)]
     results.sort(key=lambda x: int(x["imageWidth"]) * int(x["imageHeight"]), reverse=True)
     for x in results[:5]:
         img = download_image(x["imageUrl"])
@@ -3284,19 +3292,52 @@ def match_images(match: dict, avoid_domain: str) -> list[dict]:
                 break
     if out:
         return out
-    sides = [(match["home_score"], match["home"], match.get("home_scorers", "")),
-             (match["away_score"], match["away"], match.get("away_scorers", ""))]
+    sides = [(match["home_score"], match["home"], match.get("home_en", ""), match.get("home_scorers", "")),
+             (match["away_score"], match["away"], match.get("away_en", ""), match.get("away_scorers", ""))]
     sides.sort(key=lambda x: -x[0])  # li rbe7 l owel
-    for _, team, scorers in sides:
+    for _, team, team_en, scorers in sides:
+        team_g = title_tokens(team) | title_tokens(team_en or "")
         for part in re.split(r"[،,؛;]", scorers or ""):
             name = re.sub(r"\(.*?\)|[\d'’+]+", " ", part).strip()
-            if not name:
+            name_g = title_tokens(name)
+            if not name or not name_g or not team_g:
                 continue
-            got = google_person_image(f"{team} {name}", avoid_domain)
-            if got:
+            # titre d tswira khasso yjib smiyt la3ib w l fari9 (sinon tswira d la3ib akhor / fari9 akhor)
+            got = google_person_image(f"{team} {name}", avoid_domain, groups=[name_g, team_g])
+            if got and player_img_ok(got[0], name, team, team_en):
                 return [{"img": got[0], "native": got[0].size, "up": False, "stock": False, "origin": "la3ib",
                          "credit": f"Tswira d {name} (sjjel) · web · {got[1]}"}]
     return out
+
+
+PLAYER_CHECK_PROMPT = """أنت محرر صور رياضي. وصلتك صورة يُفترض أنها للاعب كرة قدم معيّن.
+ok = true فقط إذا كان اللاعب البارز في الصورة يرتدي قميص الفريق المذكور (ألوان الفريق وشعاره أو راعيه)، أو صورة شخصية واضحة له بدون قميص فريق آخر.
+ok = false إذا كان يرتدي قميص فريق آخر (مثلاً برشلونة أو ريال مدريد والفريق المذكور غيرهما)، أو لم يكن في الصورة لاعب كرة قدم، أو كانت صورة جماعية أو شعاراً أو ملصقاً.
+عند الشك: false."""
+
+PLAYER_CHECK_SCHEMA = {"type": "OBJECT", "properties": {"ok": {"type": "BOOLEAN"}, "kit": {"type": "STRING"}},
+                       "required": ["ok"]}
+
+
+def player_img_ok(img: Image.Image, name: str, team: str, team_en: str = "") -> bool:
+    """Gemini kaychouf tswira d la3ib li sjjel: wach labes 9amija d fari9o (machi la3ib mn fari9 akhor).
+    Gemini ma jawebch: tswira ma katkhtarch (a7san mn tswira ghalta)."""
+    if NO_AI:
+        return True
+    im = img.convert("RGB")
+    im.thumbnail((768, 768))
+    b = BytesIO()
+    im.save(b, "JPEG", quality=85)
+    user = f"اللاعب: {name}\nالفريق: {team}" + (f" ({team_en})" if team_en else "")
+    try:
+        res = gemini_json(PLAYER_CHECK_PROMPT, user, PLAYER_CHECK_SCHEMA, 0.0, images=[b.getvalue()], strong=False)
+    except GeminiError as e:
+        log(f"[player check KO] {str(e)[:120]}")
+        return False
+    if res.get("ok") is not True:
+        log(f"[player check] tswira d {name} rfdat ({res.get('kit') or '-'})")
+        return False
+    return True
 
 
 FOCUS_PROMPT = """أنت محرر صور في موقع إخباري. لكل صورة من الصور المرفقة، حدد الشخص الأهم في الخبر الذي ينبغي أن يكون في وسط صورة الغلاف:
