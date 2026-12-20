@@ -568,7 +568,7 @@ def make_badges_post(title: str, match: dict, urgent: bool = False) -> bytes:
     match = valid_match(match)
     bg = badges_bg_n(match)
     plain = {**match, "home_badge": None, "away_badge": None}  # chi3arat deja kbar l fo9
-    return _jpeg(layout_match_n(bg, clean_title(title), plain, lambda im, size: im, False, urgent))
+    return _jpeg(layout_match_n(bg, "", plain, lambda im, size: im, False))  # bla titre w bla «عاجل»
 
 
 # Cover bla tswira (khabar bla source, bla chakhsiya w bla tswira 7orra mnasba): titre kbir howa l cover.
@@ -799,7 +799,7 @@ def make_post(img: Image.Image, title: str, category: str, crop: Crop,
     title = clean_title(title)
     match = valid_match(match)
     if match:  # natija d match: cover dyal score
-        return _jpeg(layout_match_n(img, title, match, crop, stock, urgent)), "match"
+        return _jpeg(layout_match_n(img, "", match, crop, stock)), "match"  # bla titre w bla «عاجل»
     category = clean_title(category)[:20]
     if urgent:  # 3ajil: N b label 7mer
         return _jpeg(layout_n(img, title, category, crop, stock, urgent=True)), "3ajil"

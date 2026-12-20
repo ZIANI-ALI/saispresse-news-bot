@@ -917,12 +917,17 @@ def ddg_person_image(name: str, avoid_domain: str = "") -> tuple[Image.Image, st
     return None
 
 
-def web_event_image(title: str, avoid_domain: str = "") -> tuple[Image.Image, str] | None:
+_NSFW_RE = re.compile(r"porn|sex|xxx|nude|nsfw|onlyfans|escort|إباح|جنس", re.I)
+
+
+def web_event_image(title: str, avoid_domain: str = "", groups: list[set] | None = None
+                    ) -> tuple[Image.Image, str] | None:
     """Tswira HD d l 7adat mn l web (Bing, mn ba3d DuckDuckGo) b 3onwan d l khabar: ghir l Instagram
     (copyright: l journalistes 3ndhom autorisation), ma katmchich l site. Titre d tswira khasso ychark
-    f 2 kalimat 3la l a9al m3a l 3onwan (bach ma tjich tswira bla 3ala9a)."""
+    f 2 kalimat 3la l a9al m3a l 3onwan (bach ma tjich tswira bla 3ala9a).
+    groups: bdal had 2 kalimat, khass kelma mn kol groupe (match: smiya d kol fari9)."""
     want = title_tokens(title)
-    if len(want) < 2:
+    if not groups and len(want) < 2:
         return None
     results = []
     for backend in ("bing", "duckduckgo"):
@@ -935,7 +940,9 @@ def web_event_image(title: str, avoid_domain: str = "") -> tuple[Image.Image, st
             log(f"[{backend} img KO] {e.__class__.__name__}: {str(e)[:100]}")
     results = [x for x in results if x.get("image") and int(x.get("width") or 0) >= 1000
                and int(x.get("height") or 0) >= 650 and avoid_domain not in (urlparse(x.get("url") or "").netloc or "-")
-               and len(want & title_tokens(x.get("title") or "")) >= 2]
+               and not _NSFW_RE.search(f"{x.get('title') or ''} {x.get('url') or ''}")
+               and (all(g & title_tokens(x.get("title") or "") for g in groups) if groups
+                    else len(want & title_tokens(x.get("title") or "")) >= 2)]
     for x in results[:5]:
         img = download_image(x["image"])
         if img and img.width >= 1000 and not pub_img(dhash(img)):
@@ -3173,6 +3180,74 @@ def title_only(c: dict, item: dict, img, small, upscaled: bool, urgent: bool = F
     return build_covers(item, out, img, small, upscaled, urgent, pics)
 
 
+_BAD_IMG_RE = re.compile(r"wallpaper|logo|emblem|crest|badge|kit|jersey|png|vector|fifa\s*\d|pes\s*\d|efootball|stock|alamy"
+                         r"|shutterstock|getty\s*images\s*bank|كاريكاتير|خلفيات|شعار", re.I)
+
+
+def serper_match_image(query: str, groups: list[set], avoid_domain: str) -> tuple[Image.Image, str] | None:
+    """Tswira mn l match (Google Images via Serper, ghir li tnchrat f 24 sa3a l akhira: tswira d had l match,
+    machi d match 9dim). Titre khasso yjib smiya d jouj fer9an, w bla wallpapers / logos."""
+    global serper_calls, serper_dead, serper_ok
+    if not SERPER_KEY or serper_paused or serper_dead:
+        return None
+    serper_calls += 1
+    try:
+        r = http.post("https://google.serper.dev/images", headers={"X-API-KEY": SERPER_KEY},
+                      json={"q": query, "num": 30, "tbs": "qdr:d"}, timeout=20)
+        if r.status_code in (400, 401, 402, 403) and (r.status_code != 400 or "credit" in r.text.lower()):
+            serper_dead = f"HTTP {r.status_code}: {r.text[:150]}"
+            log(f"[serper KO] {serper_dead}")
+            return None
+        r.raise_for_status()
+        results = r.json().get("images", [])
+        serper_ok = True
+    except (requests.RequestException, ValueError) as e:
+        log(f"[serper match KO] {e.__class__.__name__}")
+        return None
+    results = [x for x in results if x.get("imageUrl") and int(x.get("imageWidth") or 0) >= 1000
+               and int(x.get("imageHeight") or 0) >= 600 and int(x.get("imageHeight") or 0) <= 1.3 * int(x.get("imageWidth") or 1)
+               and avoid_domain not in (x.get("domain") or "-") and not _BAD_IMG_RE.search(x.get("title") or "")
+               and all(g & title_tokens(x.get("title") or "") for g in groups)]
+    for x in results[:6]:
+        img = download_image(x["imageUrl"])
+        if img and img.width >= 1000 and not pub_img(dhash(img)):
+            return img, f"{x.get('domain') or x.get('source', '')} · {img.width}×{img.height}"
+    log(f"[serper match] walou HD: {query[:60]}")
+    return None
+
+
+def match_images(match: dict, avoid_domain: str) -> list[dict]:
+    """Natija d match: 1) tswira mn l match nefso (web, HD, fiha smiya d jouj fer9an) 2) ila walou:
+    tswira d chi la3ib li sjjel (l fari9 li rbe7 l owel). Copyright: Instagram ghir."""
+    out = []
+    home = {match["home"], match.get("home_en") or ""}
+    away = {match["away"], match.get("away_en") or ""}
+    groups = [set().union(*(title_tokens(n) for n in home if n)), set().union(*(title_tokens(n) for n in away if n))]
+    if all(groups):
+        en = f"{match.get('home_en', '')} {match.get('away_en', '')}".strip()
+        for q, fn in ((en, serper_match_image), (f"{match['home']} {match['away']}", serper_match_image)):
+            got = fn(q, groups, avoid_domain) if q else None
+            if got:
+                out.append({"img": got[0], "native": got[0].size, "up": False, "stock": False, "origin": "match",
+                            "credit": f"Tswira mn l match (web) · {got[1]}"})
+                break
+    if out:
+        return out
+    sides = [(match["home_score"], match["home"], match.get("home_scorers", "")),
+             (match["away_score"], match["away"], match.get("away_scorers", ""))]
+    sides.sort(key=lambda x: -x[0])  # li rbe7 l owel
+    for _, team, scorers in sides:
+        for part in re.split(r"[،,؛;]", scorers or ""):
+            name = re.sub(r"\(.*?\)|[\d'’+]+", " ", part).strip()
+            if not name:
+                continue
+            got = google_person_image(f"{team} {name}", avoid_domain)
+            if got:
+                return [{"img": got[0], "native": got[0].size, "up": False, "stock": False, "origin": "la3ib",
+                         "credit": f"Tswira d {name} (sjjel) · web · {got[1]}"}]
+    return out
+
+
 def build_covers(item: dict, out: dict, img, small, upscaled: bool, urgent: bool = False,
                  pics: dict | None = None) -> list[dict]:
     """Tsawer (source, chakhsiya, 7orra / idara) → covers Instagram 4:5 + tswira d site 16:9 l kol wa7da.
@@ -3204,21 +3279,28 @@ def build_covers(item: dict, out: dict, img, small, upscaled: bool, urgent: bool
             img_p, p_src = person
             choices.append({"img": img_p, "native": img_p.size, "up": False, "stock": False, "origin": "Google",
                             "credit": f"Tswira HD dyal {person_name} (web) · {p_src}"})
-    # Instagram: ila ma kaynach tswira d source HD wla chakhsiya, tswira d l 7adat mn l web (copyright: Instagram ghir)
-    has_real = any(ch["origin"] in ("rasmiya", "Google") or (ch["origin"] == "source" and min(ch["native"]) >= 600)
-                   for ch in choices)
-    if not has_real and not NO_AI:
-        web = web_event_image(item["title"], urlparse(item["link"]).netloc.removeprefix("www."))
-        if web:
-            img_w, w_src = web
-            choices.append({"img": img_w, "native": img_w.size, "up": False, "stock": False, "origin": "web",
-                            "credit": f"Tswira d l 7adat (web) · {w_src}"})
     # cover d score ghir ila l khabar 3la natija d match (machi tasnif FIFA wla tasri7 fih natija)
     match = cover.valid_match(out.get("match")) if out.get("match_result") is True else None
     if match:  # natija d match: chi3arat d l fer9an (smiya d l Botola 9bel smiya d Gemini)
         match["home_badge"] = team_badge(club_en(match["home"]) or match.get("home_en", ""))
         match["away_badge"] = team_badge(club_en(match["away"]) or match.get("away_en", ""))
     out = {**out, "match": match}
+    if match:
+        urgent = False  # match: 3mmer «عاجل» f cover
+    avoid = urlparse(item["link"]).netloc.removeprefix("www.")
+    # riyada: 3mmer ma tswira ta3biriya (stade, kora...): ghir tsawer 7a9i9iya
+    sport = bool(match) or (out.get("category") or "").strip() == "رياضة"
+    # Instagram: tswira d l 7adat mn l web ila kant HD (copyright: Instagram ghir). Match: tswira mn l match
+    # nefso, wla d chi la3ib sjjel.
+    if not NO_AI:
+        if match:
+            choices += match_images(match, avoid)
+        else:
+            web = web_event_image(item["title"], avoid)
+            if web:
+                img_w, w_src = web
+                choices.append({"img": img_w, "native": img_w.size, "up": False, "stock": False, "origin": "web",
+                                "credit": f"Tswira d l 7adat (web) · {w_src}"})
     # tswira d l idara (Commons) ila l khabar 3la mu2assasa maghribiya: katakhod blasat tswira 7orra t-tanya
     idara = idara_cand((out.get("institution") or "").strip())
     idara_img = take_cand(idara) if idara else None  # ila ma tnzlatch (429): tsawer 7orra f blasetha
@@ -3227,7 +3309,7 @@ def build_covers(item: dict, out: dict, img, small, upscaled: bool, urgent: bool
         idara, idara_img = None, None
     # N_FREE tsawer m3a source (chakhsiya w idara mn l 3dad) bach t5tar binathom. Ila na9sin: b7ath tani b photo_query.
     has_person = any(ch["origin"] in ("rasmiya", "Google") for ch in choices)
-    need = max(0, N_FREE - has_person - bool(idara_img))
+    need = 0 if sport else max(0, N_FREE - has_person - bool(idara_img))
     if pics is not None:
         frees = [got for got in map(take_cand, pre_free[:need]) if got]
         photo_q = (out.get("photo_query") or "").strip()
@@ -3264,8 +3346,9 @@ def build_covers(item: dict, out: dict, img, small, upscaled: bool, urgent: bool
     real = [ch for ch in choices if not ch["stock"]]
     person = next((ch for ch in real if ch["origin"] in ("rasmiya", "Google")), None)
     source = next((ch for ch in real if ch["origin"] == "source" and min(ch["native"]) >= 600), None)
-    web = next((ch for ch in real if ch["origin"] == "web"), None)
-    picks = [ch for ch in (source, person, web) if ch] or real[:1]
+    web = next((ch for ch in real if ch["origin"] in ("web", "match", "la3ib")), None)
+    picks = [ch for ch in (web, source, person) if ch] if match else [ch for ch in (source, web, person) if ch]
+    picks = picks or real[:1]
     picks += [ch for ch in choices if ch["stock"]][:N_FREE - bool(person)]
     entries = []
     # site katakhod ghir tswira 7orra / b credit: ila 7tta pick machi 7orra, cover b titre (design) zayda l site
