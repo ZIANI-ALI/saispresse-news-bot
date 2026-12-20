@@ -1146,6 +1146,8 @@ SYSTEM_PROMPT = """أنت رئيس تحرير محترف في جريدة إلك�
 
 عنوان إنستغرام (instagram_title): عنوان قصير وقوي (من 6 إلى 12 كلمة) مصمم للانتشار على إنستغرام: يشد الانتباه من أول كلمة ويثير الفضول، مع الالتزام التام بالحقيقة: لا وعود كاذبة، ولا "شاهد" أو "فيديو" إذا لم يكن هناك فيديو، ولا مبالغة في الأرقام أو تحويل الشبهة إلى إدانة. يمكن أن يبدأ برمز تعبيري واحد مناسب.
 
+أخبار الطقس (category = طقس): لا تذكر المديرية العامة للأرصاد الجوية في instagram_title (العنوان على صورة المنشور)، وابدأ النسخة المختصرة (instagram) بعبارة "المديرية العامة للأرصاد الجوية" بحيث تكون أول كلمات النص (مثال: "المديرية العامة للأرصاد الجوية تتوقع…"، وليس "أفادت المديرية العامة للأرصاد الجوية…").
+
 النسخة المختصرة (instagram): نص صحفي متكامل من فقرتين، وثلاث فقرات إذا تطلب الخبر ذلك، يوصل الفكرة كاملة للقارئ دون الحاجة للرجوع إلى الأصل:
 - الفقرة الأولى: جوهر الخبر (من، ماذا، أين، متى) بأسلوب صحفي جذاب ودقيق.
 - الفقرة الثانية (والثالثة عند الحاجة): أهم التفاصيل والأرقام والتصريحات والسياق الوارد في الأصل.
@@ -1439,6 +1441,31 @@ def rewrite(item: dict, text: str, pics: dict | None = None) -> dict:
         raise GeminiError("jawab khawi")
     out["category"] = norm_cat(out.get("category"))
     out["article"] = fiqrat(str(out["article"]))
+    return weather_text(out)
+
+
+DGM = "المديرية العامة للأرصاد الجوية"
+_DGM_TITLE_RE = re.compile(r"(?:(?:من|عن|حسب|وفق)\s+)?"
+                           r"(?:(?:ال)?مديرية\s+(?:العامة\s+)?(?:لل|ل|ال)أرصاد(?:\s+الجوية)?|الأرصاد\s+الجوية(?:\s+الوطنية)?)"
+                           r"\s*[:：\-–—|،]?\s*")
+
+
+def weather_text(out: dict) -> dict:
+    """Taqs: «المديرية العامة للأرصاد الجوية» ma katbanch f titre d cover (instagram_title), w description
+    d Instagram (instagram) katbda biha."""
+    if out.get("category") != "طقس":
+        return out
+    t = str(out.get("instagram_title") or "")
+    if _DGM_TITLE_RE.search(t):
+        t2 = _DGM_TITLE_RE.sub(lambda m: ": " if 0 < m.start() and m.end() < len(t) else " ", t)
+        t2 = re.sub(r"\s+", " ", re.sub(r"^\W+|\s+(?:حسب|وفق|بحسب|تبعا ل)\s*$", "", t2.strip())).strip(" :،-–—")
+        t2 = re.sub(r"\s+:", ":", t2)
+        if len(t2.split()) >= 3:
+            out["instagram_title"] = t2
+    cap = str(out.get("instagram") or "").lstrip()
+    if cap and not cap.startswith(DGM):
+        m = re.match(r"(\S+)\s+" + DGM + r"\s*", cap)  # «توقعت المديرية…» → «المديرية… توقعت»
+        out["instagram"] = f"{DGM} {m.group(1)} {cap[m.end():]}" if m else f"{DGM}: {cap}"
     return out
 
 
@@ -3040,6 +3067,7 @@ def title_only(c: dict, item: dict, img, small, upscaled: bool, urgent: bool = F
     try:
         out = gemini_json(system, user, schema, 0.4, images=images, strong=item.get("strong", True))
         out["category"] = norm_cat(out.get("category"))
+        out = weather_text(out)
     except GeminiError as e:
         log(f"[gemini KO] {item['link']}: {e}")
         card_note(c, "ℹ️ النص ما توصلناش بيه (غير العنوان) w Gemini ma jawebsh. Chouf l lien.")

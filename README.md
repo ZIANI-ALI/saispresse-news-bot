@@ -18,7 +18,7 @@ Ila Gemini ma jawebch (quota): card katsifet b tswira d source + "⏳", w mlli y
 
 **Ghir l mohim:** Gemini kay3ti l kol khabar note d ahamiya mn 10. Kolchi li 3ndo `MIN_SCORE` (8) wla ktar kaytsifet bla 7add (bla limite f sa3a). `HIGH_SCORE` (8): ghir l 9-10 (> 8) kaykounou 3ajil. Tqder tbdel had l ar9am men Variables.
 
-**Taqs:** akhbar d taqs (category طقس, wla bla category w 3onwan fih أمطار / نشرة إنذارية / الطقس...) ma kaytsiftouch ghir ila l 3onwan wla nass fih **المديرية العامة للأرصاد الجوية** (wla DGM / Maroc Météo). Judge (Gemini) kay3tihom 1, w l code kayt2ekked (`weather_not_dgm` f `bot.py`). Khabar d taqs wsel ghir b 3onwan: kaytsna nass mn source okhra 9bel ma yqarer. Fayadanat / dahaya (category حوادث) kaytsifto 3adi. Maqal dyalk (`/maqal`) ma kaytfiltrach.
+**Taqs:** akhbar d taqs (category طقس, wla bla category w 3onwan fih أمطار / نشرة إنذارية / الطقس...) ma kaytsiftouch ghir ila l 3onwan wla nass fih **المديرية العامة للأرصاد الجوية** (wla DGM / Maroc Météo). Judge (Gemini) kay3tihom 1, w l code kayt2ekked (`weather_not_dgm` f `bot.py`). Khabar d taqs wsel ghir b 3onwan: kaytsna nass mn source okhra 9bel ma yqarer. Fayadanat / dahaya (category حوادث) kaytsifto 3adi. Maqal dyalk (`/maqal`) ma kaytfiltrach. F l post d taqs: «المديرية العامة للأرصاد الجوية» ma katbanch f titre d cover; description d Instagram katbda biha (`weather_text`).
 
 **Akhbar dawliya:** sources b `"intl": true` (سكاي نيوز عربية، بي بي سي عربي; الجزيرة w فرانس 24 m7bousin: feed bati2). Sources machi mgharba kaytsifet mnhom **ghir score 10/10** (`INTL_MIN_SCORE`); sources mgharba: score >= `MIN_SCORE` (8).
 
