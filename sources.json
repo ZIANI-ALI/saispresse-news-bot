@@ -49,22 +49,19 @@
       "name": "اليوم 24",
       "url": "https://alyaoum24.com/feed",
       "type": "rss",
-      "enabled": true,
-      "big": true
+      "enabled": true
     },
     {
       "name": "كود",
       "url": "https://www.goud.ma",
       "type": "wp",
-      "enabled": true,
-      "big": true
+      "enabled": true
     },
     {
       "name": "برلمان.كوم",
       "url": "https://www.barlamane.com/feed/",
       "type": "rss",
-      "enabled": true,
-      "big": true
+      "enabled": true
     },
     {
       "name": "كش 24",
@@ -76,8 +73,7 @@
       "name": "العمق المغربي",
       "url": "https://al3omk.com/feed",
       "type": "rss",
-      "enabled": true,
-      "big": true
+      "enabled": true
     },
     {
       "name": "لكم",
