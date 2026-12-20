@@ -56,7 +56,7 @@ def _text(dr: ImageDraw.ImageDraw, xy, text: str, fnt, fill, anchor: str) -> Non
 
 def clean_title(title: str) -> str:
     """N7ayydo emoji w rmouz ma kaybanouch f l font."""
-    t = re.sub(r"[^\w\s؀-ۿ.,:;!?«»\"'()%\-–—،؛؟]", "", title)
+    t = re.sub(r"[^\w\s؀-ۿ.,:;!?«»\"'()%+\-–—،؛؟]", "", title)
     return re.sub(r"\s+", " ", t).strip(" -–—:")
 
 
@@ -370,7 +370,8 @@ def _scorer_rows(scorers: str, fnt, maxw: int, max_rows: int = 3) -> list[str]:
             else:
                 rows.append(n)
         names = rows
-    return [_cut(n, fnt, maxw) for n in names[:max_rows]]
+    # raqm (rtl) kay9leb "90+2" l "2+90" (w ma kayhtamch b LRI/LRM): n9elbouh 9bel bach yban "90+2"
+    return [re.sub(r"(\d+)\+(\d+)", r"\2+\1", _cut(n, fnt, maxw)) for n in names[:max_rows]]
 
 
 def badge_core(badge: Image.Image, size: int = 170, max_w: int = 210, max_h: int = 230
@@ -529,7 +530,7 @@ def clean_scorers(text, goals: int) -> str:
     if goals <= 0:
         return ""
     text = re.split(r'[A-Za-z"{}\[\]:\\]', str(text or ""), maxsplit=1)[0]  # ay 7aja mor latin/JSON = ghalat
-    out, seen, n = [], set(), 0
+    out, seen, n = [], {}, 0
     for part in re.split(r"[،,؛;\n]", text):
         part = re.sub(r"\s+", " ", part).strip(" .-–")
         mins = _MINUTE_RE.findall(part)
@@ -538,12 +539,19 @@ def clean_scorers(text, goals: int) -> str:
             out[-1] += " " + part
             n += len(mins)
             continue
-        if not name or len(name) > 4 or " ".join(name) in seen:  # jomla machi smiya, wla mkerrer
+        if not name or len(name) > 4:  # jomla machi smiya
+            continue
+        if " ".join(name) in seen:  # nefs la3ib sjjel 3awtani: d9i9a tzad 7da smiyto ("رافينيا 1' 5'")
+            k = len(mins)
+            if k and n + k <= goals:
+                i = seen[" ".join(name)]
+                out[i] += " " + " ".join(f"{m}'" for m in mins)
+                n += k
             continue
         k = max(1, len(mins))
         if n + k > goals:
             break
-        seen.add(" ".join(name))
+        seen[" ".join(name)] = len(out)
         out.append(part)
         n += k
     return "، ".join(out)
