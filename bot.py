@@ -208,6 +208,45 @@ def link_date(link: str) -> float | None:
     return None
 
 
+def source_meta(src: dict) -> dict:
+    """big: site kbir (lien f «المصادر» d l article d site), label: smiya li katban, home: page d accueil."""
+    dom = urlparse(src["url"] if "//" in src["url"] else "//" + src["url"]).netloc
+    return {"big": bool(src.get("big")), "label": src.get("label") or re.sub(r"\s*\([^)]*\)", "", src["name"]).strip(),
+            "home": f"https://{dom}" if dom else ""}
+
+
+def source_ref(it: dict) -> dict | None:
+    """Lien l «المصادر» d l article d site: ghir sites kbar (big). Google News kay3ti lien redirect: page d accueil."""
+    if not it.get("big"):
+        return None
+    link = it.get("link") or ""
+    if it.get("gnews") or not link.startswith(("http://", "https://")) or "news.google." in link:
+        link = it.get("home") or ""
+    return {"name": it.get("label") or it["source"], "url": link} if link else None
+
+
+MAX_REFS = 4
+
+
+def add_ref(refs: list, ref: dict | None) -> bool:
+    """Kayzid source l la liste (bla tkrar d nefs l site). Kayrja3 True ila tzad."""
+    if not ref or len(refs) >= MAX_REFS or any(r["name"] == ref["name"] for r in refs):
+        return False
+    refs.append(ref)
+    return True
+
+
+def card_add_ref(mid: int | None, ref: dict | None) -> None:
+    """Source jdida l card (ila mazal l article ma tnchrch f site)."""
+    if not ref or not mid:
+        return
+    with _cards_lock:
+        mid, c = card_get(mid)
+        if not c or c.get("site_url") or not add_ref(c.setdefault("refs", []), ref):
+            return
+    cards_save()
+
+
 def fetch_feed(src: dict) -> list[dict]:
     try:
         r = fetch(feed_url(src))  # gnews 7tta howa: Google News kayrja3 429 l IPs d GitHub -> relay
@@ -261,6 +300,7 @@ def fetch_feed(src: dict) -> list[dict]:
             "id": f"{src['name']}|{uid}",
             "source": src["name"],
             "credit": src.get("credit", ""),
+            **source_meta(src),
             "gnews": src["type"] == "gnews",
             "intl": src.get("intl", False),
             "title": title,
@@ -289,6 +329,7 @@ def wp_items(src: dict, posts: list[dict]) -> list[dict]:
             "id": f"{src['name']}|{p.get('id') or link}",
             "source": src["name"],
             "credit": src.get("credit", ""),
+            **source_meta(src),
             "gnews": False,
             "wp": True,
             "intl": src.get("intl", False),
@@ -1945,6 +1986,8 @@ def card_caption(c: dict) -> str:
                          else "🌐 Ma kayna 7tta tswira 7orra l site")
     elif c.get("preview"):
         lines.append("🖼 Tswira d l source (mazal bla cover)")
+    if c.get("refs") and c["opts"].get("site") and c.get("nass"):
+        lines.append("🔗 المصادر f site: " + "، ".join(esc(r["name"]) for r in c["refs"]))
     notes = list(c["notes"])
     status = [x for x in (c.get("status"), c.get("site_line"), c.get("ig_line")) if x]
     limit = 1024 if c["media"] else 4096
@@ -2049,7 +2092,7 @@ def web_json(mid: int, c: dict) -> dict:
         ents.append({"n": k, "cover": f"cover_{k}.jpg", "raw": f"raw_{k}.jpg" if e.get("raw") else None,
                      **{key: e.get(key) for key in ("kind", "origin", "free", "credit", "stock", "category", "urgent")}})
     return {"id": str(mid), "ts": c.get("ts"), **(c.get("web") or {}),
-            "site": c.get("site"), "ig_caption": c.get("ig_caption", ""), "fb": c.get("fb", ""),
+            "site": c.get("site"), "refs": c.get("refs") or [], "ig_caption": c.get("ig_caption", ""), "fb": c.get("fb", ""),
             "entries": ents, "preview": "preview.jpg" if c.get("preview") and not ents else None,
             "chosen": c.get("chosen"), "site_url": c.get("site_url"),
             "notes": [_plain(n) for n in c.get("notes") or []][:6], "status": _plain(c.get("status") or "")}
@@ -2239,7 +2282,12 @@ def site_publish(c: dict, e: dict, raw: Image.Image, fit: bool = False) -> tuple
     """Article f saispress.com (/api/bot/publish), mnchour direct m3a SEO auto. Kayrja3 (lien d article, ghalat)."""
     site = c["site"]
     # fiqrat 7tta hna: cards li tsaybo 9bel l correctif (kaybqaw 3 iyam f cards.json) kanu f fiqra wa7da
-    body = fiqrat(site["body"]) + (f"\n{photo_credit(e)}" if photo_credit(e) else "")
+    refs = c.get("refs") or []
+    body = site["body"]
+    last = body.rsplit("\n", 1)[-1]
+    if refs and last.startswith("المصدر:") and any(r["name"] in last for r in refs):  # credit d MAP: kaywli f «المصادر» b lien
+        body = body.rsplit("\n", 1)[0]
+    body = fiqrat(body) + (f"\n{photo_credit(e)}" if photo_credit(e) else "")
     image = site_image(raw, fit)
     known = _cards.get("site_cats") or []
     cat = _site_cat(site["category"], known)
@@ -2247,7 +2295,7 @@ def site_publish(c: dict, e: dict, raw: Image.Image, fit: bool = False) -> tuple
         try:
             # excerpt khawi: bla مقدمة (fiqra lowla deja f l article, kanet katban joj mrat ta7t l 3onwan)
             r = site_request(SITE_PUBLISH_URL, data={"title": site["title"][:300], "body": body, "category": cat,
-                                                     "excerpt": ""},
+                                                     "excerpt": "", "sources": json.dumps(refs, ensure_ascii=False)},
                              files={"image": ("saispress-site.jpg", image, "image/jpeg")})
         except requests.RequestException as ex:
             return None, f"site ma jawebch ({ex.__class__.__name__})"
@@ -3261,6 +3309,9 @@ def remember_story(state: dict, item: dict, pending: dict | None = None, sent: b
     sent: tsifet l Telegram (Gemini kaychouf had l 3anawin f judge bach y3ref tkrar)."""
     st = {"ts": item["ts"], "title": item["title"], "source": item["source"],
           "tokens": sorted(title_tokens(item["title"]))}
+    ref = source_ref(item)
+    if ref:
+        st["refs"] = [ref]
     if pending:
         st["pending"] = pending
     if sent:
@@ -3396,6 +3447,9 @@ def handle_judged(state: dict, it: dict, v: dict, today: str) -> tuple[dict | No
     if dup and not waiting:
         count(state, it["source"], "dup")
         log(f"[mkerrer] {it['source']}: {it['title'][:60]} == {dup['source']}: {dup['title'][:60]}")
+        ref = source_ref(it)
+        if add_ref(dup.setdefault("refs", []), ref):
+            card_add_ref(dup.get("card"), ref)
         return dup, 0
     if waiting:  # nafs l khabar li kan wsel ghir b l 3onwan
         count(state, it["source"], "dup")
@@ -3447,6 +3501,7 @@ def handle_judged(state: dict, it: dict, v: dict, today: str) -> tuple[dict | No
         del dup["pending"]
         dup["sent"] = True
         story = dup
+        add_ref(story.setdefault("refs", []), source_ref(it))
         log(f"[nass wsel] {it['source']}: {it['title'][:60]} == {dup['source']}: {dup['title'][:60]}")
     else:
         story = remember_story(state, it, sent=True)
@@ -3461,6 +3516,8 @@ def handle_judged(state: dict, it: dict, v: dict, today: str) -> tuple[dict | No
                   retry=state.setdefault("retry", []), card_id=story.get("card"))
     if cid:
         story["card"] = cid  # bach nass li ywsel mn b3d ytzad f nefs l card
+        for ref in story.get("refs") or []:
+            card_add_ref(cid, ref)
         save_state(state)
     return story, 1
 
