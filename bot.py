@@ -1120,11 +1120,10 @@ def edge_box(img: Image.Image, size: tuple[int, int]) -> tuple[int, int, int, in
 
 def crop_to(img: Image.Image, size: tuple[int, int]) -> Image.Image:
     """Zoom/crop bach t3ammer l format kamel. Ila l mohimin ma kaydkhlouch f l format: «fit»
-    (tswira b 3ard l format fo9 khalfiya mflouya mn rasha) bach 7tta wa7d ma ykhrej mn l cadre."""
+    (tswira b 3ard l format, katdoub f lon mdlam) bach 7tta wa7d ma ykhrej mn l cadre."""
     p = frame_plan(img, size)
     if p and p[0] == "fit":
-        bg = img.crop(edge_box(img, size)).resize(size, Image.LANCZOS)
-        return framing.compose_fit(img, p[1], size, bg)
+        return framing.compose_fit(img, p[1], size, cover.N_SHADE)
     crop = img.crop(p[1] if p else edge_box(img, size))
     canvas = crop.resize(size, Image.LANCZOS)
     if crop.width < size[0] * 0.95:  # tkbir: n7ayyed chwiya d l flou

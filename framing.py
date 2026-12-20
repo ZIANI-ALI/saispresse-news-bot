@@ -197,23 +197,26 @@ def plan(img: Image.Image, size: tuple[int, int]):
     return "crop", (0, round(y), W, round(y) + ch)
 
 
-def compose_fit(img: Image.Image, box, size: tuple[int, int], bg: Image.Image) -> Image.Image:
-    """Tswira (box) b 3ard l format, l fo9 (story: chwiya l wost), fo9 khalfiya mflouya mn nefs tswira;
-    l 7oudoud katdoub f l khalfiya (bla khatt)."""
-    from PIL import ImageDraw, ImageEnhance, ImageFilter
+def compose_fit(img: Image.Image, box, size: tuple[int, int], color=(6, 10, 24)) -> Image.Image:
+    """Tswira (box) b 3ard l format, l fo9 (story: chwiya l wost), fo9 lon mdlam (nefs dégradé d cover):
+    7oudoud d tswira katdoub fih b chwiya (bla flou mlwen)."""
+    from PIL import ImageDraw
     W, H = size
     part = img.crop(box)
     ph = min(H, round(W * part.height / part.width))
     photo = part.resize((W, ph), Image.LANCZOS).convert("RGB")
-    back = ImageEnhance.Brightness(bg.convert("RGB").filter(ImageFilter.GaussianBlur(max(W, H) // 30))).enhance(0.55)
-    y = 0 if H / W < 1.5 else round((H - ph) * 0.35)
+    back = Image.new("RGB", (W, H), color)
+    # tswira katwsel 7tta l blasa d titre (~70% d l 3lou) bach ma yb9ach fragh kbir binathom;
+    # l fo9 (logo) lon mdlam. Story: chwiya l wost.
+    y = max(0, round(H * 0.70) - ph) if H / W < 1.5 else round((H - ph) * 0.35)
     mask = Image.new("L", (W, ph), 255)
     d = ImageDraw.Draw(mask)
-    fade = min(110, ph // 5)
+    fade = min(260, ph // 3)
+    top_fade = min(140, ph // 5)
     for i in range(fade):
-        a = round(255 * (i + 1) / (fade + 1))
+        a = round(255 * ((i + 1) / (fade + 1)) ** 1.6)
         d.line([(0, ph - 1 - i), (W, ph - 1 - i)], fill=a)
-        if y > 0:
-            d.line([(0, i), (W, i)], fill=a)
+    for i in range(top_fade if y > 0 else 0):
+        d.line([(0, i), (W, i)], fill=round(255 * ((i + 1) / (top_fade + 1)) ** 1.6))
     back.paste(photo, (0, y), mask)
     return back
