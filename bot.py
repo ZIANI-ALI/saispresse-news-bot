@@ -57,6 +57,7 @@ import trafilatura
 from PIL import Image, ImageFilter, ImageOps
 
 import cover
+import framing
 
 ROOT = Path(__file__).resolve().parent
 SOURCES_FILE = ROOT / "sources.json"
@@ -1060,7 +1061,31 @@ def team_badge(name_en: str) -> Image.Image | None:
     return badge
 
 
+def frame_plan(img: Image.Image, size: tuple[int, int]):
+    """('crop', box) / ('fit', box) mn detection d nas w wjouh (framing.py), wla None. Mcachi f img.info."""
+    key = ("_frame", img.size, size)
+    cached = img.info.get("_frame")
+    if cached and cached[0] == key:
+        return cached[1]
+    try:
+        p = framing.plan(img, size)
+    except Exception as e:  # detection ma khassahach t7bes l bot
+        log(f"[frame KO] {e.__class__.__name__}: {e}")
+        p = None
+    img.info["_frame"] = (key, p)
+    return p
+
+
 def smart_box(img: Image.Image, size: tuple[int, int]) -> tuple[int, int, int, int]:
+    """Box d l crop: ila detection l9at nas, box li ma kay9te3 7tta wa7d (wla box d «fit»);
+    sinon blasa fin kayn ktar tafasil (edges)."""
+    p = frame_plan(img, size)
+    if p:
+        return p[1]
+    return edge_box(img, size)
+
+
+def edge_box(img: Image.Image, size: tuple[int, int]) -> tuple[int, int, int, int]:
     """Kaykhtar blasa d l crop fin kayn ktar tafasil (wjouh, nas, ktaba) blast l wost dima."""
     ratio = size[0] / size[1]
     if img.width / img.height > ratio:  # tswira 3rida: n9t3o men jnab
@@ -1094,8 +1119,13 @@ def smart_box(img: Image.Image, size: tuple[int, int]) -> tuple[int, int, int, i
 
 
 def crop_to(img: Image.Image, size: tuple[int, int]) -> Image.Image:
-    """Zoom/crop bach t3ammer l format kamel (bla jnab mdbbla)."""
-    crop = img.crop(smart_box(img, size))
+    """Zoom/crop bach t3ammer l format kamel. Ila l mohimin ma kaydkhlouch f l format: «fit»
+    (tswira b 3ard l format fo9 khalfiya mflouya mn rasha) bach 7tta wa7d ma ykhrej mn l cadre."""
+    p = frame_plan(img, size)
+    if p and p[0] == "fit":
+        bg = img.crop(edge_box(img, size)).resize(size, Image.LANCZOS)
+        return framing.compose_fit(img, p[1], size, bg)
+    crop = img.crop(p[1] if p else edge_box(img, size))
     canvas = crop.resize(size, Image.LANCZOS)
     if crop.width < size[0] * 0.95:  # tkbir: n7ayyed chwiya d l flou
         canvas = canvas.filter(ImageFilter.UnsharpMask(radius=1.2, percent=60, threshold=2))
