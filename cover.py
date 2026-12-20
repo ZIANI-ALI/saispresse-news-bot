@@ -373,6 +373,37 @@ def _scorer_rows(scorers: str, fnt, maxw: int, max_rows: int = 3) -> list[str]:
     return [_cut(n, fnt, maxw) for n in names[:max_rows]]
 
 
+def badge_core(badge: Image.Image, size: int = 170, max_w: int = 210, max_h: int = 230
+               ) -> tuple[Image.Image, int]:
+    """Chi3ar bla marges, mkbbar w centré 3la l jism dyalo: l bande l3rida (>= 60% d akbar 3ard) li fiha
+    akbar str, bla taj / njoum / chrita rqiqa l fo9 wla lt7t (Real Madrid: l dayra, machi taj).
+    Ila had l bande sghira bzaf (chi3ar fih chrita 3rida b7al FAR): centre de masse d chi3ar kaml.
+    Kayrja3 (chi3ar, wast f y) bach had l wast ytcentra m3a l ar9am."""
+    b = badge.convert("RGBA")
+    mask = b.getchannel("A").point(lambda a: 255 if a > 24 else 0)
+    box = mask.getbbox()
+    if box:
+        b, mask = b.crop(box), mask.crop(box)
+    k = max(1, min(b.size) // 128)  # 7sab 3la nos9a sghira (sri3)
+    small = mask.resize((max(1, b.width // k), max(1, b.height // k)))
+    px, (w, h) = small.load(), small.size
+    widths = [sum(1 for x in range(w) if px[x, y]) for y in range(h)]
+    m = max(widths) or 1
+    top = bot = widths.index(m)
+    while top > 0 and widths[top - 1] >= 0.6 * m:
+        top -= 1
+    while bot < h - 1 and widths[bot + 1] >= 0.6 * m:
+        bot += 1
+    if (bot - top + 1) >= 0.45 * h:  # jism wad7
+        cy, core_h = (top + bot + 1) / 2 / h, (bot - top + 1) / h
+    else:  # centre de masse
+        n = sum(widths) or 1
+        cy, core_h = (sum(wd * (y + 0.5) for y, wd in enumerate(widths)) / n) / h, 0.8
+    r = min(size / (core_h * b.height), max_w / b.width, max_h / b.height)
+    out = b.resize((max(1, round(b.width * r)), max(1, round(b.height * r))), Image.LANCZOS)
+    return out, round(cy * out.height)
+
+
 MATCH_COL = {"home": 846, "away": 234}  # wast d l 3amoud d kol fari9 (home limen)
 MATCH_COL_W = 340
 
@@ -395,13 +426,19 @@ def layout_match_n(img: Image.Image, title: str, match: dict, crop: Crop, stock:
     n_rows = max(len(r) for r in rows.values())
     names = {k: clean_title(match[k]) for k in MATCH_COL}
     nfs = {k: _fit_one(names[k], "Tajawal-ExtraBold.ttf", MATCH_COL_W, 46 if has_badge else 56, 28) for k in MATCH_COL}
-    BADGE, ROW = 190, 40
-    # men l t7t l fo9: li sjlou, smiya, chi3ar
+    ROW = 40
+    cores = {k: badge_core(match[f"{k}_badge"]) for k in MATCH_COL} if has_badge else {}
+    # men l t7t l fo9: li sjlou, smiya, chi3ar (l jism d chi3ar centré m3a l ar9am, taj/njoum barra)
     y_rows = y_title - (48 if lines else 0) - ROW * n_rows
     y_name = y_rows - (14 if n_rows else 0) - 30  # wast d smiya
-    y_badge = y_name - 34 - BADGE if has_badge else None  # top d chi3ar
-    sy = (y_badge + BADGE // 2) if has_badge else y_name  # wast d score
-    block_top = y_badge if has_badge else y_name - 80
+    if has_badge:
+        below = max(b.height - c for b, c in cores.values())  # ch7al kayhbet chi3ar ta7t l wast
+        above = max(c for b, c in cores.values())
+        sy = y_name - 34 - below  # wast d score = wast d jism d chi3arat
+        block_top = sy - max(above, 95)
+    else:
+        sy = y_name
+        block_top = y_name - 80
     comp = clean_title(match.get("competition", ""))[:40]
     lab = "عاجل" if urgent else comp
     lab_h = 60 if lab else 0
@@ -425,15 +462,9 @@ def layout_match_n(img: Image.Image, title: str, match: dict, crop: Crop, stock:
         td.text((x - (gl + gr) / 2, base), g, font=score_f, fill=WHITE, anchor="ls")
     badges = []
     for k, cx in MATCH_COL.items():
-        badge = match.get(f"{k}_badge")
-        if badge is not None:
-            b = badge.convert("RGBA")
-            box = b.getchannel("A").point(lambda a: 255 if a > 24 else 0).getbbox()
-            if box:  # bla l khwa d l 7wayej (chi3ar kayji b marges): l wast howa l wast d chi3ar l7a9i9i
-                b = b.crop(box)
-            r = BADGE / max(b.size)
-            b = b.resize((max(1, round(b.width * r)), max(1, round(b.height * r))), Image.LANCZOS)
-            badges.append((b, (cx - b.width // 2, y_badge + (BADGE - b.height) // 2)))
+        if k in cores:
+            b, c = cores[k]
+            badges.append((b, (cx - b.width // 2, sy - c)))
         _text(td, (cx, y_name), _cut(names[k], nfs[k], MATCH_COL_W), nfs[k], WHITE, "mm")
         for i, row in enumerate(rows[k]):
             _text(td, (cx, y_rows + i * ROW + ROW // 2), row, sf, GOLD_L, "mm")
@@ -479,12 +510,8 @@ def badges_bg_n(match: dict) -> Image.Image:
     for badge, cx in ((hb, MATCH_COL["home"]), (ab, MATCH_COL["away"])):
         if badge is None:
             continue
-        big = badge.copy()
-        big.thumbnail((340, 340), Image.LANCZOS)
-        if max(big.size) < 340:
-            r = 340 / max(big.size)
-            big = big.resize((round(big.width * r), round(big.height * r)), Image.LANCZOS)
-        x, y = cx - big.width // 2, 440 - big.height // 2
+        big, c = badge_core(badge, size=300, max_w=380, max_h=420)  # l jism d chi3ar centré (bla taj...)
+        x, y = cx - big.width // 2, 440 - c
         shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         shadow.paste((0, 0, 0, 160), (x + 6, y + 14), big.split()[3])
         im.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(16)))
