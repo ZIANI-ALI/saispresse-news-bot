@@ -241,14 +241,10 @@ def layout_n(img: Image.Image, title: str, category: str, crop: Crop, stock: boo
     im = Image.new("RGBA", (W, H), (*N_SHADE, 255))
     im.paste(crop(img, (W, H)).convert("RGB"), (0, 0))
     right = W - N_MARGIN
-    rows = _fit_poster(title, N_FONT, W - 2 * N_MARGIN)
-    if rows:
-        block = sum(round(f.size * 1.16) for _, f in rows)
-        fnt, lines, lh = rows[0][1], [r[0] for r in rows], 0
-    else:  # titre twil bzaf: taille wa7da (l 9dim)
-        fnt, lines = _fit_title(title, N_FONT, W - 2 * N_MARGIN, STEPS_N)
-        lh = round(fnt.size * 1.12)
-        block = lh * len(lines)
+    just = _fit_just(title, N_FONT, W - 2 * N_MARGIN)
+    fnt, lines = just[:2] if just else _fit_title(title, N_FONT, W - 2 * N_MARGIN, STEPS_N)
+    lh = round(fnt.size * 1.14)
+    block = lh * len(lines)
     y_text = H - N_BOTTOM - block
     lab = "عاجل" if urgent else (f"#{category}" if category else "")
     lab_h = 64 if lab else 0
@@ -260,8 +256,8 @@ def layout_n(img: Image.Image, title: str, category: str, crop: Crop, stock: boo
     im.alpha_composite(_vgrad(W, 240, (0, 0, 0), 120, 0), (0, 0))  # bach yban l logo
     # titre + shadow r9i9
     txt = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    if rows:
-        _draw_poster(ImageDraw.Draw(txt), rows, right, y_text, W - 2 * N_MARGIN)
+    if just:
+        _draw_just(ImageDraw.Draw(txt), lines, fnt, right, y_text, lh, just[2])
     else:
         _lines(ImageDraw.Draw(txt), lines, fnt, right, y_text, lh)
     sh = Image.new("RGBA", (W, H), (*N_SHADE, 0))
@@ -778,12 +774,12 @@ def _text_block(im: Image.Image, title: str, category: str, urgent: bool, right:
     pill_h = (sum(pill_fnt.getmetrics()) + 12) if pill_text else 0
     room = bottom - top - (pill_h + 44 if pill_text else 0)
     hi = max(hi for _, hi, _ in steps)
-    rows = _fit_poster(title, "Tajawal-Black.ttf", maxw, max(m for m, _, _ in steps) + 1, room,
-                       round(hi * 1.35), min(lo for _, _, lo in steps))
-    if rows:
-        lines, fnt, lh = [r[0] for r in rows], rows[-1][1], 0
-        text_h = sum(round(f.size * 1.16) for _, f in rows)
-        bw = maxw
+    just = _fit_just(title, "Tajawal-Black.ttf", maxw, max(m for m, _, _ in steps), hi,
+                     min(lo for _, _, lo in steps), room)
+    if just:
+        fnt, lines, bw = just
+        lh = round(fnt.size * 1.18)
+        text_h = lh * len(lines)
     else:
         fnt, lines = _fit_cadre(title, "Tajawal-Black.ttf", maxw, steps)
         lh = int(fnt.size * 1.24)
@@ -797,8 +793,8 @@ def _text_block(im: Image.Image, title: str, category: str, urgent: bool, right:
               padx=padx, pady=12, fill=accent, color=RED if urgent else NAVY)
         y += pill_h + 44
     dr.rectangle((right + 22, y + 18, right + 32, y + text_h - 26), fill=accent)
-    if rows:
-        _draw_poster(dr, rows, right, y, maxw)
+    if just:
+        _draw_just(dr, lines, fnt, right, y, lh, bw)
     else:
         _justified(dr, lines, fnt, right, y, lh)
 
@@ -863,6 +859,66 @@ def _draw_poster(dr, rows, right: int, top: int, maxw: int, fill=WHITE) -> int:
             x -= ww + gap
         y += round(fnt.size * 1.16)
     return y
+
+
+KASHIDA_MAX = 6  # max d tatweel f kol blasa bin jouj 7rouf
+
+
+def _fit_just(text: str, name: str, maxw: int, max_lines: int = 4, hi: int = 100, lo: int = 54,
+              max_block: int = N_MAX_BLOCK, max_stretch: float = 0.30, max_gap: float = 0.28):
+    """Titre b taille wa7da, justifié b7al jarida: kol ster (mn ghir l akhor) kaywsel l 3ard d l block
+    (= a twal ster, ≥ 75% d maxw) b tatweel mwz3 bin l 7rouf (w chwiya d faragh bin l kalimat);
+    l ster l akhor 3la l imin b tolo l 3adi. Kankhtaro akbar taille + a9al tatweel, bla ster b klma wa7da,
+    w bla faragh bin l kalimat ktar mn max_gap × taille mor tatweel. Kayrja3 (font, stoura, 3ard d block)."""
+    words = text.split()
+    cands = []
+    for size in range(hi, lo - 1, -2):
+        fnt = _font(name, size)
+        lh = size * 1.14
+        for n in range(1, min(max_lines, len(words)) + 1):
+            if n * lh > max_block:
+                break
+            for cuts in itertools.combinations(range(1, len(words)), n - 1) if n > 1 else [()]:
+                b = (0, *cuts, len(words))
+                lines = [" ".join(words[b[i]:b[i + 1]]) for i in range(n)]
+                ws = [_width(ln, fnt) for ln in lines]
+                bw = max(ws)
+                if bw > maxw or (n > 1 and bw < 0.75 * maxw) or any(b[i + 1] - b[i] == 1 for i in range(n - 1)):
+                    continue
+                stretch = max(((bw - x) / bw for x in ws[:-1]), default=0.0)
+                if stretch <= max_stretch and (n == 1 or ws[-1] >= 0.3 * bw):
+                    cands.append((size - 220 * stretch - (8 if n == 1 and len(words) > 3 else 0)
+                                  - (12 if n > 1 and b[-1] - b[-2] == 1 else 0), fnt, lines, bw))
+    cands.sort(key=lambda c: -c[0])
+    for _, fnt, lines, bw in cands[:80]:
+        ok = True
+        for ln in lines[:-1]:
+            k = _kashida(ln, fnt, bw, per_pos=KASHIDA_MAX)
+            nw = len(k.split())
+            extra = (bw - _width(k, fnt)) / (nw - 1) - _width(" ", fnt) if nw > 1 else bw
+            if extra > max_gap * fnt.size:
+                ok = False
+                break
+        if ok:
+            return fnt, lines, round(bw)
+    return None
+
+
+def _draw_just(dr, lines, fnt, right: int, top: int, lh: int, bw: int, fill=WHITE) -> None:
+    """Kol ster (mn ghir l akhor): tatweel bin l 7rouf 7tta y9rob bw, w l ba9i faragh bin l kalimat."""
+    for i, ln in enumerate(lines):
+        y = top + i * lh
+        if i == len(lines) - 1 or len(ln.split()) < 2:
+            _text(dr, (right, y), ln, fnt, fill, "ra")
+            continue
+        ln = _kashida(ln, fnt, bw, per_pos=KASHIDA_MAX)
+        words = ln.split()
+        ws = [_width(w, fnt) for w in words]
+        gap = (bw - sum(ws)) / (len(words) - 1)
+        x = right
+        for w, wd in zip(words, ws):
+            _text(dr, (round(x), y), w, fnt, fill, "ra")
+            x -= wd + gap
 
 
 def _justified(dr, lines, fnt, right: int, top: int, lh: int, fill=WHITE) -> None:
