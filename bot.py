@@ -1062,7 +1062,7 @@ def team_badge(name_en: str) -> Image.Image | None:
 
 
 def frame_plan(img: Image.Image, size: tuple[int, int]):
-    """('crop', box) / ('fit', box) mn detection d nas w wjouh (framing.py), wla None. Mcachi f img.info."""
+    """('crop', box) mn detection d nas w wjouh (framing.py), wla None. Mcachi f img.info."""
     key = ("_frame", img.size, size)
     cached = img.info.get("_frame")
     if cached and cached[0] == key:
@@ -1077,7 +1077,7 @@ def frame_plan(img: Image.Image, size: tuple[int, int]):
 
 
 def smart_box(img: Image.Image, size: tuple[int, int]) -> tuple[int, int, int, int]:
-    """Box d l crop: ila detection l9at nas, box li ma kay9te3 7tta wa7d (wla box d «fit»);
+    """Box d l crop: ila detection l9at nas, box li ma kay9te3 7tta wa7d f nossou;
     sinon blasa fin kayn ktar tafasil (edges)."""
     p = frame_plan(img, size)
     if p:
@@ -1119,11 +1119,8 @@ def edge_box(img: Image.Image, size: tuple[int, int]) -> tuple[int, int, int, in
 
 
 def crop_to(img: Image.Image, size: tuple[int, int]) -> Image.Image:
-    """Zoom/crop bach t3ammer l format kamel. Ila l mohimin ma kaydkhlouch f l format: «fit»
-    (tswira b 3ard l format, katdoub f lon mdlam) bach 7tta wa7d ma ykhrej mn l cadre."""
+    """Zoom/crop bach t3ammer l format kamel, bla ma n9te3o 7tta chakhs f nossou (framing.py)."""
     p = frame_plan(img, size)
-    if p and p[0] == "fit":
-        return framing.compose_fit(img, p[1], size, cover.N_SHADE)
     crop = img.crop(p[1] if p else edge_box(img, size))
     canvas = crop.resize(size, Image.LANCZOS)
     if crop.width < size[0] * 0.95:  # tkbir: n7ayyed chwiya d l flou

@@ -1,7 +1,6 @@
 """Cadrage dkki: kanl9aw nas (NanoDet, Apache-2.0) w wjouh (YuNet, MIT) f tswira, w kankhtaro l crop
-bach 7tta wa7d mn l mohimin ma yt9te3. Ila ma ymkench ndkhlouhom kamlin f l format (b7al 3 la3ibin
-f tswira 3rida l format 4:5), kanrj3o «fit»: tswira kamla (wla ghir l jiha li fiha nas) b 3ard l format,
-w l ba9i khalfiya mn nefs tswira mflouya. Ila ma kaynach models/onnxruntime/opencv: None (l 9dim)."""
+bach 7tta wa7d mn l mohimin ma yt9te3 f nossou (tswira dima 3amra l cover).
+Ila ma kaynach models/onnxruntime/opencv: None (l 9dim)."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -141,9 +140,8 @@ def subjects(img: Image.Image) -> list[tuple] | None:
 
 
 def plan(img: Image.Image, size: tuple[int, int]):
-    """('crop', box) wla ('fit', box_d_tswira) wla None (bla detection / bla nas: l methode l 9dima).
-    'crop': box b nefs ratio d l format, ma kay9te3 7tta wa7d mn l mohimin.
-    'fit': l jiha (b ratio bin l format w tswira) li fiha kolchi, katt7et b 3ard l format."""
+    """('crop', box) wla None (bla detection / bla nas: l methode l 9dima). Box b nefs ratio d l format:
+    nas yla ma dkhlouch kamlin, kankhtaro li dkhlou kamlin (wadi7in 9bel), bla ma n9te3o 7tta wa7d f nossou."""
     subs = subjects(img)
     if not subs:
         return None
@@ -173,21 +171,11 @@ def plan(img: Image.Image, size: tuple[int, int]):
             cx = x + cw / 2
             mass = sum(s[4] * (s[0] + s[2]) / 2 for s in subs if s[0] >= x - 5 and s[2] <= x + cw + 5)
             mc = mass / kept if kept else W / 2
-            lost = sum(s[4] for s in subs if not s[5]) - sum(
-                s[4] for s in subs if not s[5] and s[0] >= x - 0.08 * (s[2] - s[0]) and s[2] <= x + cw + 0.08 * (s[2] - s[0]))
             sc = kept - 2.0 * cut - 0.15 * total * abs(cx - mc) / cw
             if sc > best_sc:
-                best, best_sc, best_lost, best_cut = x, sc, lost, cut
-        # crop ghir ila ma khrej 7tta wa7d wadi7 (ghir li mflou ymken ykhrej) w ma t9te3 7tta jism
-        if best_lost <= 0.08 * total and best_cut <= 0.05 * total:
-            return "crop", (best, 0, best + cw, H)
-        # fit: l jiha li fiha ga3 l mohimin (+ marge), ratio bin l format w tswira
-        x1 = min(s[0] for s in subs if s[4] >= 0.2 * max(t[4] for t in subs))
-        x2 = max(s[2] for s in subs if s[4] >= 0.2 * max(t[4] for t in subs))
-        m = 0.06 * W
-        span = max(cw, min(W, (x2 - x1) + 2 * m))
-        left = min(max(0, (x1 + x2) / 2 - span / 2), W - span)
-        return "fit", (round(left), 0, round(left + span), H)
+                best, best_sc = x, sc
+        # dima tswira 3amra l cover: l crop li fih ktar nas kamlin, w 7tta wa7d ma kayt9te3 f nossou
+        return "crop", (best, 0, best + cw, H)
     ch = round(W / ratio)  # twila: n9elbo 3la y, w nkhelliw r2ous dima
     top_need = min(s[1] for s in subs)
     bot_need = max(s[3] for s in subs)
@@ -196,27 +184,3 @@ def plan(img: Image.Image, size: tuple[int, int]):
         y = max(0, top_need - 0.05 * ch)
     return "crop", (0, round(y), W, round(y) + ch)
 
-
-def compose_fit(img: Image.Image, box, size: tuple[int, int], color=(6, 10, 24)) -> Image.Image:
-    """Tswira (box) b 3ard l format, l fo9 (story: chwiya l wost), fo9 lon mdlam (nefs dégradé d cover):
-    7oudoud d tswira katdoub fih b chwiya (bla flou mlwen)."""
-    from PIL import ImageDraw
-    W, H = size
-    part = img.crop(box)
-    ph = min(H, round(W * part.height / part.width))
-    photo = part.resize((W, ph), Image.LANCZOS).convert("RGB")
-    back = Image.new("RGB", (W, H), color)
-    # tswira katwsel 7tta l blasa d titre (~70% d l 3lou) bach ma yb9ach fragh kbir binathom;
-    # l fo9 (logo) lon mdlam. Story: chwiya l wost.
-    y = max(0, round(H * 0.70) - ph) if H / W < 1.5 else round((H - ph) * 0.35)
-    mask = Image.new("L", (W, ph), 255)
-    d = ImageDraw.Draw(mask)
-    fade = min(260, ph // 3)
-    top_fade = min(140, ph // 5)
-    for i in range(fade):
-        a = round(255 * ((i + 1) / (fade + 1)) ** 1.6)
-        d.line([(0, ph - 1 - i), (W, ph - 1 - i)], fill=a)
-    for i in range(top_fade if y > 0 else 0):
-        d.line([(0, i), (W, i)], fill=round(255 * ((i + 1) / (top_fade + 1)) ** 1.6))
-    back.paste(photo, (0, y), mask)
-    return back
