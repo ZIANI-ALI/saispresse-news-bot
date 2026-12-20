@@ -228,7 +228,7 @@ def layout_v(img: Image.Image, title: str, category: str, crop: Crop, stock: boo
     return im
 
 
-STEPS_N = [(2, 96, 80), (3, 96, 66), (4, 66, 54)]
+STEPS_N = [(2, 96, 80), (3, 96, 44)]  # max 3 stoura f cover b tswira
 N_SHADE = (6, 10, 24)  # dégradé (k7el mnavy)
 N_MARGIN, N_BOTTOM = 64, 92
 N_FONT = "Tajawal-ExtraBold.ttf"
@@ -241,7 +241,7 @@ def layout_n(img: Image.Image, title: str, category: str, crop: Crop, stock: boo
     im = Image.new("RGBA", (W, H), (*N_SHADE, 255))
     im.paste(crop(img, (W, H)).convert("RGB"), (0, 0))
     right = W - N_MARGIN
-    just = _fit_just(title, N_FONT, W - 2 * N_MARGIN)
+    just = _fit_just(title, N_FONT, W - 2 * N_MARGIN, max_lines=3, lo=44)
     fnt, lines = just[:2] if just else _fit_title(title, N_FONT, W - 2 * N_MARGIN, STEPS_N)
     lh = round(fnt.size * 1.14)
     block = lh * len(lines)

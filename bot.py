@@ -910,6 +910,7 @@ def ddg_person_image(name: str, avoid_domain: str = "") -> tuple[Image.Image, st
     results = [x for x in results if x.get("image") and int(x.get("width") or 0) >= 1000
                and int(x.get("height") or 0) >= 700 and avoid_domain not in (urlparse(x.get("url") or "").netloc or "-")
                and words and words[-1] in norm(x.get("title") or "")]
+    results = sorted(results[:6], key=_pixels, reverse=True)  # a7san quality mn bin l mnasbin
     for x in results[:5]:
         img = download_image(x["image"])
         if img and img.width >= 1000:
@@ -944,6 +945,7 @@ def web_event_image(title: str, avoid_domain: str = "", groups: list[set] | None
                and not _NSFW_RE.search(f"{x.get('title') or ''} {x.get('url') or ''}")
                and (all(g & title_tokens(x.get("title") or "") for g in groups) if groups
                     else len(want & title_tokens(x.get("title") or "")) >= 2)]
+    results = sorted(results[:6], key=_pixels, reverse=True)  # a7san quality mn bin l mnasbin
     for x in results[:5]:
         img = download_image(x["image"])
         if img and img.width >= 1000 and not pub_img(dhash(img)):
@@ -1075,6 +1077,18 @@ def frame_plan(img: Image.Image, size: tuple[int, int]):
         p = None
     img.info["_frame"] = (key, p)
     return p
+
+
+def _pixels(x: dict) -> int:
+    """Mesa7a d tswira f résultat d recherche (ddgs: width/height, Serper: imageWidth/imageHeight)."""
+    return int(x.get("width") or x.get("imageWidth") or 0) * int(x.get("height") or x.get("imageHeight") or 0)
+
+
+def cover_quality(ch: dict) -> float:
+    """Ch7al tswira 3amra cover 4:5 b pixels dyalha l asliyin (1.0 = 1080 px d 3ard bla tkbir).
+    Tswira mkbbra b AI (up) kat7seb b l 9yas l asli."""
+    w, h = ch["native"]
+    return min(w, h * INSTA_SIZE[0] / INSTA_SIZE[1]) / INSTA_SIZE[0]
 
 
 def smart_box(img: Image.Image, size: tuple[int, int]) -> tuple[int, int, int, int]:
@@ -3244,6 +3258,7 @@ def serper_match_image(query: str, groups: list[set], avoid_domain: str) -> tupl
                and int(x.get("imageHeight") or 0) >= 600 and int(x.get("imageHeight") or 0) <= 1.3 * int(x.get("imageWidth") or 1)
                and avoid_domain not in (x.get("domain") or "-") and not _BAD_IMG_RE.search(x.get("title") or "")
                and all(g & title_tokens(x.get("title") or "") for g in groups)]
+    results = sorted(results[:8], key=_pixels, reverse=True)  # a7san quality mn bin l mnasbin
     for x in results[:6]:
         img = download_image(x["imageUrl"])
         if img and img.width >= 1000 and not pub_img(dhash(img)):
@@ -3434,7 +3449,17 @@ def build_covers(item: dict, out: dict, img, small, upscaled: bool, urgent: bool
     web = next((ch for ch in real if ch["origin"] in ("web", "match", "la3ib")), None)
     picks = [ch for ch in (web, source, person) if ch] if match else [ch for ch in (source, web, person) if ch]
     picks = picks or real[:1]
-    picks += [ch for ch in choices if ch["stock"]][:N_FREE - bool(person)]
+    # a7san quality: ila kayna tswira HD (≥ 80% d 1080 bla tkbir), li khassha tkbir ktar mn ×2 kat7iyed,
+    # w l HD kayjiw l owlin (match: tswira d l match dima l owla ila kant HD)
+    if any(cover_quality(ch) >= 0.8 for ch in picks):
+        low = [ch for ch in picks if cover_quality(ch) < 0.5]
+        for ch in low:
+            log(f"[cover] tswira {ch['origin']} {ch['native'][0]}x{ch['native'][1]} sghira → kayna HD, ma ndiroch biha")
+        picks = [ch for ch in picks if ch not in low]
+    picks.sort(key=lambda ch: (not (match and ch["origin"] in ("match", "la3ib") and cover_quality(ch) >= 0.8),
+                               -min(cover_quality(ch), 1.0)))
+    frees = sorted((ch for ch in choices if ch["stock"]), key=cover_quality, reverse=True)
+    picks += frees[:N_FREE - bool(person)]
     entries = []
     # site katakhod ghir tswira 7orra / b credit: ila 7tta pick machi 7orra, cover b titre (design) zayda l site
     if not any(ch["stock"] or ch["origin"] == "rasmiya" for ch in picks):
