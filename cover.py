@@ -231,6 +231,7 @@ def layout_v(img: Image.Image, title: str, category: str, crop: Crop, stock: boo
 STEPS_N = [(2, 96, 80), (3, 96, 66), (4, 66, 54)]
 N_SHADE = (6, 10, 24)  # dégradé (k7el mnavy)
 N_MARGIN, N_BOTTOM = 64, 92
+N_FONT = "Tajawal-ExtraBold.ttf"
 
 
 def layout_n(img: Image.Image, title: str, category: str, crop: Crop, stock: bool,
@@ -240,9 +241,15 @@ def layout_n(img: Image.Image, title: str, category: str, crop: Crop, stock: boo
     im = Image.new("RGBA", (W, H), (*N_SHADE, 255))
     im.paste(crop(img, (W, H)).convert("RGB"), (0, 0))
     right = W - N_MARGIN
-    fnt, lines = _fit_title(title, "Tajawal-ExtraBold.ttf", W - 2 * N_MARGIN, STEPS_N)
-    lh = round(fnt.size * 1.12)
-    y_text = H - N_BOTTOM - lh * len(lines)
+    rows = _fit_poster(title, N_FONT, W - 2 * N_MARGIN)
+    if rows:
+        block = sum(round(f.size * 1.16) for _, f in rows)
+        fnt, lines, lh = rows[0][1], [r[0] for r in rows], 0
+    else:  # titre twil bzaf: taille wa7da (l 9dim)
+        fnt, lines = _fit_title(title, N_FONT, W - 2 * N_MARGIN, STEPS_N)
+        lh = round(fnt.size * 1.12)
+        block = lh * len(lines)
+    y_text = H - N_BOTTOM - block
     lab = "عاجل" if urgent else (f"#{category}" if category else "")
     lab_h = 64 if lab else 0
     y_lab = y_text - 26 - lab_h
@@ -253,7 +260,10 @@ def layout_n(img: Image.Image, title: str, category: str, crop: Crop, stock: boo
     im.alpha_composite(_vgrad(W, 240, (0, 0, 0), 120, 0), (0, 0))  # bach yban l logo
     # titre + shadow r9i9
     txt = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    _lines(ImageDraw.Draw(txt), lines, fnt, right, y_text, lh)
+    if rows:
+        _draw_poster(ImageDraw.Draw(txt), rows, right, y_text, W - 2 * N_MARGIN)
+    else:
+        _lines(ImageDraw.Draw(txt), lines, fnt, right, y_text, lh)
     sh = Image.new("RGBA", (W, H), (*N_SHADE, 0))
     sh.putalpha(txt.getchannel("A").point(lambda a: a * 0.55).filter(ImageFilter.GaussianBlur(8)))
     im.alpha_composite(sh, (0, 3))
@@ -766,17 +776,98 @@ def _text_block(im: Image.Image, title: str, category: str, urgent: bool, right:
     pill_text = "عاجل" if urgent else category
     pill_fnt = _font("Tajawal-Black.ttf" if urgent else "Tajawal-Bold.ttf", pill_size)
     pill_h = (sum(pill_fnt.getmetrics()) + 12) if pill_text else 0
-    fnt, lines = _fit_cadre(title, "Tajawal-Black.ttf", maxw, steps)
-    lh = int(fnt.size * 1.24)
-    block = (pill_h + 44 if pill_text else 0) + lh * len(lines)
+    room = bottom - top - (pill_h + 44 if pill_text else 0)
+    hi = max(hi for _, hi, _ in steps)
+    rows = _fit_poster(title, "Tajawal-Black.ttf", maxw, max(m for m, _, _ in steps) + 1, room,
+                       round(hi * 1.35), min(lo for _, _, lo in steps))
+    if rows:
+        lines, fnt, lh = [r[0] for r in rows], rows[-1][1], 0
+        text_h = sum(round(f.size * 1.16) for _, f in rows)
+        bw = maxw
+    else:
+        fnt, lines = _fit_cadre(title, "Tajawal-Black.ttf", maxw, steps)
+        lh = int(fnt.size * 1.24)
+        text_h = lh * len(lines)
+        bw = max(_width(ln, fnt) for ln in lines)
+    block = (pill_h + 44 if pill_text else 0) + text_h
     y = top + max(0, (bottom - top - block) // 2)
-    bw = max(_width(ln, fnt) for ln in lines)
     if pill_text:  # f l wost d titre (chwiya l imin d l wost d cover)
         padx = 40
         _pill(dr, round(right - bw / 2 + _width(pill_text, pill_fnt) / 2 + padx), y, pill_text, pill_fnt,
               padx=padx, pady=12, fill=accent, color=RED if urgent else NAVY)
         y += pill_h + 44
-    dr.rectangle((right + 22, y + 18, right + 32, y + lh * len(lines) - 26), fill=accent)
+    dr.rectangle((right + 22, y + 18, right + 32, y + text_h - 26), fill=accent)
+    if rows:
+        _draw_poster(dr, rows, right, y, maxw)
+    else:
+        _justified(dr, lines, fnt, right, y, lh)
+
+
+N_MAX_BLOCK = 470  # 3lou max d titre f N
+N_SIZE_MAX, N_SIZE_MIN = 140, 54
+
+
+def _fit_poster(text: str, name: str, maxw: int, max_lines: int = 4, max_block: int = N_MAX_BLOCK,
+                hi: int = N_SIZE_MAX, lo: int = N_SIZE_MIN) -> list[tuple[str, ImageFont.FreeTypeFont]]:
+    """Titre "poster": kol ster b taille dyalo bach 3ard kol stoura = maxw (kaybdaw w kaysaliw f nefs l blasa),
+    bla kashida. Kankhtaro t9sim li fih taillat 9rab l b3dhom (bla ster ghlid bzaf 7da ster r9i9), bla ster
+    b klma wa7da, w 3lou ≤ max_block. Ila ma ymkench: [] (l caller kayrj3 l methode l 3adiya)."""
+    words = text.split()
+    ref = _font(name, 100)
+    width: dict = {}
+
+    def w(a: int, b: int) -> float:
+        if (a, b) not in width:
+            width[a, b] = _width(" ".join(words[a:b]), ref)
+        return width[a, b]
+    best, best_key = None, None
+    for n in range(1, min(max_lines, len(words)) + 1):
+        for cuts in itertools.combinations(range(1, len(words)), n - 1):
+            b = (0, *cuts, len(words))
+            sizes = [100 * maxw / w(b[i], b[i + 1]) for i in range(n)]
+            if max(sizes) > hi or min(sizes) < lo:
+                continue
+            height = sum(sz * 1.16 for sz in sizes)
+            if height > max_block:
+                continue
+            single = sum(b[i + 1] - b[i] == 1 for i in range(n)) if n > 1 else 0
+            spread = max(sizes) / min(sizes)
+            # taillat mtsawyin chwiya + ster b klma wa7da machi mzyan + nfdlo 2-3 stoura
+            avg = sum(sizes) / n  # titre kbir kayban mzyan f Instagram
+            key = (spread - 1) * 3 + single * 0.8 + (0.35 if n == 1 else 0) + (0.25 if n == 4 else 0) - avg * 0.03
+            if best_key is None or key < best_key:
+                best_key, best = key, [(" ".join(words[b[i]:b[i + 1]]), sizes[i]) for i in range(n)]
+    if not best:
+        return []
+    out = []
+    for ln, sz in best:
+        size = int(sz)
+        while size > lo and _width(ln, _font(name, size)) > maxw:
+            size -= 1
+        out.append((ln, _font(name, size)))
+    return out
+
+
+def _draw_poster(dr, rows, right: int, top: int, maxw: int, fill=WHITE) -> int:
+    """Kol ster b taille dyalo, 3la 3ard maxw (l ba9i d pixels mwz3 bin l kalimat). Kayrja3 y d l t7t."""
+    y = top
+    for ln, fnt in rows:
+        words = ln.split()
+        ws = [_width(wd, fnt) for wd in words]
+        sp = _width(" ", fnt)
+        gap = (maxw - sum(ws)) / (len(words) - 1) if len(words) > 1 else 0
+        gap = min(gap, sp * 1.8)
+        x = right
+        for wd, ww in zip(words, ws):
+            _text(dr, (round(x), y), wd, fnt, fill, "ra")
+            x -= ww + gap
+        y += round(fnt.size * 1.16)
+    return y
+
+
+def _justified(dr, lines, fnt, right: int, top: int, lh: int, fill=WHITE) -> None:
+    """Stoura "cadrés": kol ster kaybda w kaysali f nefs l blasa (kashida + faraghat mtsawyin bin l kalimat)."""
+    bw = max(_width(ln, fnt) for ln in lines)
     for i, ln in enumerate(lines):
         if len(lines) > 1:
             ln = _kashida(ln, fnt, bw)
@@ -785,11 +876,11 @@ def _text_block(im: Image.Image, title: str, category: str, urgent: bool, right:
         gap = (bw - sum(ws)) / (len(words) - 1) if len(words) > 1 else 0
         gap = min(gap, _width(" ", fnt) + CADRE_GAP * fnt.size)  # ma n7ellouch l faragh bzaf (ster y9der ykoun 9sir chwiya)
         if len(lines) < 2 or len(words) < 2:
-            _text(dr, (right, y + i * lh), ln, fnt, WHITE, "ra")
+            _text(dr, (right, top + i * lh), ln, fnt, fill, "ra")
             continue
         x = right
         for w, wd in zip(words, ws):  # RTL: mn l imin l l issar; l ba9i mn l faragh mtsawi bin l kalimat
-            _text(dr, (round(x), y + i * lh), w, fnt, WHITE, "ra")
+            _text(dr, (round(x), top + i * lh), w, fnt, fill, "ra")
             x -= wd + gap
 
 
