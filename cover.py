@@ -359,75 +359,89 @@ def layout_match(img: Image.Image, title: str, match: dict, crop: Crop, stock: b
 STEPS_MATCH_N = [(2, 72, 56), (3, 58, 48)]  # titre d match: as4ar mn N (score howa l asas)
 
 
-def _scorers_line(scorers: str, fnt, maxw: int) -> str:
+def _scorer_rows(scorers: str, fnt, maxw: int, max_rows: int = 3) -> list[str]:
+    """Li sjlou, kol wa7d f str (centré ta7t chi3ar l fari9); ila ktar mn max_rows: jouj f str."""
     names = [clean_title(n) for n in re.split(r"[،,؛;]", scorers or "") if clean_title(n)]
-    return _cut(" • ".join(names), fnt, maxw) if names else ""
+    if len(names) > max_rows:
+        rows = []
+        for n in names:
+            if rows and _width(f"{rows[-1]} • {n}", fnt) <= maxw and len(rows[-1].split(" • ")) < 2:
+                rows[-1] = f"{rows[-1]} • {n}"
+            else:
+                rows.append(n)
+        names = rows
+    return [_cut(n, fnt, maxw) for n in names[:max_rows]]
+
+
+MATCH_COL = {"home": 846, "away": 234}  # wast d l 3amoud d kol fari9 (home limen)
+MATCH_COL_W = 340
 
 
 def layout_match_n(img: Image.Image, title: str, match: dict, crop: Crop, stock: bool,
                    urgent: bool = False) -> Image.Image:
-    """Natija d match f style N: tswira 3amra, dégradé mdlam l t7t, label (competition dahbi wla «عاجل»),
-    str d score (chi3ar + smiya + score, home 3la limen), li sjlou, w titre byed l t7t 3la l imin."""
+    """Natija d match f style N: tswira 3amra, dégradé mdlam l t7t, label (competition / «عاجل»),
+    w kol fari9 f 3amoud centré: chi3ar kbir, smiya, w li sjlou b d9i9a ta7tha; score kbir f l wost."""
+    if match.get("home_badge") is None or match.get("away_badge") is None:  # chi3ar wa7d bo7do: bla chi3arat
+        match = {**match, "home_badge": None, "away_badge": None}
+    has_badge = match.get("home_badge") is not None
     im = Image.new("RGBA", (W, H), (*N_SHADE, 255))
     im.paste(crop(img, (W, H)).convert("RGB"), (0, 0))
-    right, left = W - N_MARGIN, N_MARGIN
+    right = W - N_MARGIN
     fnt, lines = _fit_title(title, "Tajawal-ExtraBold.ttf", W - 2 * N_MARGIN, STEPS_MATCH_N) if title else (None, [])
     lh = round(fnt.size * 1.12) if fnt else 0
     y_title = H - N_BOTTOM - lh * len(lines)
-    if match.get("home_badge") is None or match.get("away_badge") is None:  # chi3ar wa7d bo7do: bla chi3arat
-        match = {**match, "home_badge": None, "away_badge": None}
-    sf = _font("Tajawal-Bold.ttf", 28)
-    hs, as_ = match.get("home_scorers", ""), match.get("away_scorers", "")
-    home_sc = _scorers_line(hs, sf, 460 if as_ else 900)
-    away_sc = _scorers_line(as_, sf, 460 if hs else 900)
-    y_sc = y_title - (44 if lines else 0) - (38 if home_sc or away_sc else 0)
-    has_badge = match.get("home_badge") is not None or match.get("away_badge") is not None
-    half = 100 if has_badge else 70  # nos 3lou d str d score (chi3ar + smiya ta7to)
-    sy = y_sc - 18 - half
+    sf = _font("Tajawal-Bold.ttf", 30)
+    rows = {k: _scorer_rows(match.get(f"{k}_scorers", ""), sf, MATCH_COL_W) for k in MATCH_COL}
+    n_rows = max(len(r) for r in rows.values())
+    names = {k: clean_title(match[k]) for k in MATCH_COL}
+    nfs = {k: _fit_one(names[k], "Tajawal-ExtraBold.ttf", MATCH_COL_W, 46 if has_badge else 56, 28) for k in MATCH_COL}
+    BADGE, ROW = 190, 40
+    # men l t7t l fo9: li sjlou, smiya, chi3ar
+    y_rows = y_title - (48 if lines else 0) - ROW * n_rows
+    y_name = y_rows - (14 if n_rows else 0) - 30  # wast d smiya
+    y_badge = y_name - 34 - BADGE if has_badge else None  # top d chi3ar
+    sy = (y_badge + BADGE // 2) if has_badge else y_name  # wast d score
+    block_top = y_badge if has_badge else y_name - 80
     comp = clean_title(match.get("competition", ""))[:40]
     lab = "عاجل" if urgent else comp
     lab_h = 60 if lab else 0
-    y_lab = sy - half - 30 - lab_h
-    top = min(round(H * 0.36), y_lab - 300)
+    y_lab = block_top - 34 - lab_h
+    top = min(round(H * 0.3), y_lab - 300)
     im.alpha_composite(_vgrad(W, y_lab - top, N_SHADE, 0, 185, 1.3), (0, top))
     im.alpha_composite(_vgrad(W, H - y_lab, N_SHADE, 185, 250, 0.8), (0, y_lab))
     im.alpha_composite(_vgrad(W, 240, (0, 0, 0), 120, 0), (0, 0))
 
-    # ktaba (titre + score + smiyat) f layer wa7d b shadow r9i9
     txt = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     td = ImageDraw.Draw(txt)
     if lines:
         _lines(td, lines, fnt, right, y_title, lh)
-    score_f = _font("Tajawal-Black.ttf", 150)
-    td.text((615, sy + 6), str(match["home_score"]), font=score_f, fill=WHITE, anchor="mm")
-    td.text((465, sy + 6), str(match["away_score"]), font=score_f, fill=WHITE, anchor="mm")
+    score_f = _font("Tajawal-Black.ttf", 170)
+    td.text((615, sy + 8), str(match["home_score"]), font=score_f, fill=WHITE, anchor="mm")
+    td.text((465, sy + 8), str(match["away_score"]), font=score_f, fill=WHITE, anchor="mm")
     badges = []
-    for cx, team, badge in ((866, match["home"], match.get("home_badge")), (214, match["away"], match.get("away_badge"))):
-        team = clean_title(team)
-        if badge is not None:  # chi3ar l fo9, smiya ta7to
+    for k, cx in MATCH_COL.items():
+        badge = match.get(f"{k}_badge")
+        if badge is not None:
             b = badge.copy()
-            b.thumbnail((120, 120), Image.LANCZOS)
-            badges.append((b, (cx - b.width // 2, sy - 100 + (120 - b.height) // 2)))
-            nf = _fit_one(team, "Tajawal-ExtraBold.ttf", 300, 40, 26)
-            _text(td, (cx, sy + 62), _cut(team, nf, 300), nf, WHITE, "mm")
-        else:
-            nf = _fit_one(team, "Tajawal-ExtraBold.ttf", 300, 52, 28)
-            _text(td, (cx, sy + 6), _cut(team, nf, 300), nf, WHITE, "mm")
-    if home_sc:
-        _text(td, (right, y_sc + 19), home_sc, sf, GOLD_L, "rm")
-    if away_sc:
-        _text(td, (left, y_sc + 19), away_sc, sf, GOLD_L, "lm")
+            b.thumbnail((BADGE, BADGE), Image.LANCZOS)
+            if max(b.size) < BADGE:  # chi3ar sghir: nkebbroh
+                r = BADGE / max(b.size)
+                b = b.resize((round(b.width * r), round(b.height * r)), Image.LANCZOS)
+            badges.append((b, (cx - b.width // 2, y_badge + (BADGE - b.height) // 2)))
+        _text(td, (cx, y_name), _cut(names[k], nfs[k], MATCH_COL_W), nfs[k], WHITE, "mm")
+        for i, row in enumerate(rows[k]):
+            _text(td, (cx, y_rows + i * ROW + ROW // 2), row, sf, GOLD_L, "mm")
     sh = Image.new("RGBA", (W, H), (*N_SHADE, 0))
     sh.putalpha(txt.getchannel("A").point(lambda a: a * 0.6).filter(ImageFilter.GaussianBlur(8)))
     im.alpha_composite(sh, (0, 3))
     for b, xy in badges:
         bs = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        bs.paste((0, 0, 0, 140), (xy[0] + 3, xy[1] + 6), b.split()[3])
-        im.alpha_composite(bs.filter(ImageFilter.GaussianBlur(8)))
+        bs.paste((0, 0, 0, 150), (xy[0] + 4, xy[1] + 8), b.split()[3])
+        im.alpha_composite(bs.filter(ImageFilter.GaussianBlur(10)))
         im.alpha_composite(b, xy)
     im.alpha_composite(txt)
     dr = ImageDraw.Draw(im)
-    dr.rectangle((537, sy - 46, 543, sy + 46), fill=RED if urgent else GOLD)
+    dr.rectangle((537, sy - 52, 543, sy + 52), fill=RED if urgent else GOLD)
     if lab:
         lf = _font("Tajawal-ExtraBold.ttf" if urgent else "Tajawal-Bold.ttf", 38)
         tw, pad, x1 = _width(lab, lf), 24, right
@@ -451,12 +465,12 @@ def badges_bg_n(match: dict) -> Image.Image:
     im = Image.new("RGBA", (W, H), (*N_SHADE, 255))
     glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     gd = ImageDraw.Draw(glow)
-    for badge, cx in ((hb, 790), (ab, 290)):
+    for badge, cx in ((hb, MATCH_COL["home"]), (ab, MATCH_COL["away"])):
         col = _badge_color(badge) if badge is not None else NAVY2
         gd.ellipse((cx - 420, 470 - 420, cx + 420, 470 + 420), fill=(*col, 150))
     im.alpha_composite(glow.filter(ImageFilter.GaussianBlur(150)))
     im.alpha_composite(_vgrad(W, H, NAVY2, 60, 0), (0, 0))
-    for badge, cx in ((hb, 790), (ab, 290)):
+    for badge, cx in ((hb, MATCH_COL["home"]), (ab, MATCH_COL["away"])):
         if badge is None:
             continue
         big = badge.copy()
