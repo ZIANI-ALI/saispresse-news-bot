@@ -3272,7 +3272,8 @@ def remember_story(state: dict, item: dict, pending: dict | None = None, sent: b
 def count(state: dict, source: str, kind: str) -> None:
     day = datetime.now(TZ).strftime("%Y-%m-%d")
     per_day = state["stats"].setdefault(day, {})
-    per_day.setdefault(source, {"first": 0, "dup": 0})[kind] += 1
+    c = per_day.setdefault(source, {"first": 0, "dup": 0})
+    c[kind] = c.get(kind, 0) + 1
 
 
 def maybe_report(state: dict, sources: list[dict]) -> None:
@@ -3282,15 +3283,19 @@ def maybe_report(state: dict, sources: list[dict]) -> None:
         return
     state["last_report"] = today
     days = sorted(state["stats"])[-7:]
-    totals = {s["name"]: {"first": 0, "dup": 0} for s in sources}
+    totals = {s["name"]: {"first": 0, "dup": 0, "sent": 0} for s in sources}
     for d in days:
         for src, c in state["stats"][d].items():
-            t = totals.setdefault(src, {"first": 0, "dup": 0})
-            t["first"] += c["first"]
-            t["dup"] += c["dup"]
-    ranking = sorted(totals.items(), key=lambda kv: (kv[1]["first"], -kv[1]["dup"]), reverse=True)
-    lines = [f"{i}. {esc(name)}: <b>{c['first']}</b> lowl · {c['dup']} mkerrer"
+            t = totals.setdefault(src, {"first": 0, "dup": 0, "sent": 0})
+            for k in t:
+                t[k] += c.get(k, 0)
+    ranking = sorted(totals.items(), key=lambda kv: (kv[1]["sent"], kv[1]["first"], -kv[1]["dup"]), reverse=True)
+    lines = [f"{i}. {esc(name)}: <b>{c['sent']}</b> tsiftu · {c['first']} lowl · {c['dup']} mkerrer"
              for i, (name, c) in enumerate(ranking, 1)]
+    sent_src = sorted(((n, c.get("sent", 0)) for n, c in state["stats"].get(today, {}).items() if c.get("sent")),
+                      key=lambda kv: -kv[1])
+    sent_line = ("Tsiftu lyoum b source: " + " · ".join(f"{esc(n)} <b>{k}</b>" for n, k in sent_src) + "\n"
+                 if sent_src else "")
     g = state.get("gemini", {}).get(quota_day(), {})
     gem = ""
     if g:
@@ -3304,8 +3309,8 @@ def maybe_report(state: dict, sources: list[dict]) -> None:
     tg_send(f"📊 <b>Rapport ({len(days)} iyam)</b>\n"
             f"Akhbar tsiftu lyoum: <b>{state.get('sent', {}).get(today, 0)}</b> (score ≥ {MIN_SCORE})"
             f" · mn lwel: <b>{state.get('total', 0)}</b>\n"
-            + gem + serper
-            + "lowl = l source li jab l khabar 9bel l khrin · mkerrer = khabar kan wsel men source okhra\n\n"
+            + sent_line + gem + serper
+            + "tsiftu = akhbar li tsiftu lik mn had l source · lowl = l source li jab l khabar 9bel l khrin · mkerrer = khabar kan wsel men source okhra\n\n"
             + "\n".join(lines))
 
 
@@ -3445,6 +3450,8 @@ def handle_judged(state: dict, it: dict, v: dict, today: str) -> tuple[dict | No
         log(f"[nass wsel] {it['source']}: {it['title'][:60]} == {dup['source']}: {dup['title'][:60]}")
     else:
         story = remember_story(state, it, sent=True)
+    count(state, it["source"], "sent")
+    log(f"[tsifet {score}/10] {it['source']}: {it['title'][:70]}")
     state["sent"] = {today: sent_today + 1}
     state["total"] = state.get("total", 0) + 1
     save_state(state)
