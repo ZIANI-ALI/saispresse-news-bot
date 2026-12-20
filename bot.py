@@ -1038,8 +1038,10 @@ def team_badge(name_en: str) -> Image.Image | None:
             r = http.get("https://www.thesportsdb.com/api/v1/json/123/searchteams.php", params={"t": query}, timeout=15)
             teams += (r.json().get("teams") or []) if r.ok else []
         for t in teams:
-            names = _ascii(f"{t.get('strTeam', '')} {t.get('strTeamAlternate') or ''}")
-            if t.get("strSport") == "Soccer" and t.get("strBadge") and words and words <= set(re.findall(r"[a-z]{3,}", names)):
+            # smiya d l fari9 nefsha (machi ghir smiya badila: «Paris SG» kan kayjib Torcy li fih «Paris»)
+            alts = {_ascii(x).strip() for x in (t.get("strTeamAlternate") or "").split(",")}
+            same = words <= set(re.findall(r"[a-z]{3,}", _ascii(t.get("strTeam", "")))) or _ascii(base) in alts
+            if t.get("strSport") == "Soccer" and t.get("strBadge") and words and same:
                 rb = http.get(t["strBadge"], timeout=20)
                 img = Image.open(BytesIO(rb.content))
                 img.load()
