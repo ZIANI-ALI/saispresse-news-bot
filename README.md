@@ -91,6 +91,8 @@ DRY_RUN=1 GEMINI_API_KEY=... python bot.py
 
 **Relay (MAP...):** MAP, Barlamane, Kech24, Goud kaybloquiw GitHub. Dir Cloudflare Worker fabor b `relay/worker.js`, w zid secrets `RELAY_URL` (lien d worker) w `RELAY_KEY` (nafs l mot de passe f worker w GitHub). Bla relay, had sites kaydouzo b Google News (3onwan bark, bla nass bla tswira). Ila site blocka 7tta l relay (403 Cloudflare "Just a moment" / 1003), bot kaywe9ef l relay dyalo 6 sa3at (f nafs run) w kaykhdem b Google News, bla ma y3awed kol d9i9a.
 
+**Relay l nchr f site:** Hostinger kayblocki chi IPs d GitHub (`ConnectionError` wla `HTTP 403` HTML). F had l 7ala nefs request (nchr, cards d Studio, tsawer d Instagram, archive) kat3awed 3la nefs worker, w kayb9a howa l owel nos sa3a. Worker kaykhelli ghir `https://saispress.com/api/bot/*`, w `BOT_PUBLISH_SECRET` kaydouz mnno bla ma ytkhbbe3. Khass l version jdida d `relay/worker.js` tkoun deployée. F bdayt kol run log kaygoul: `[site] nichan HTTP 200 · relay HTTP 200`.
+
 ## Cover Instagram (automatique)
 
 Kol card fiha covers **Post Instagram** wajdin (1080×1350, f Pack kayjiw document = quality kamla), msawbin b `cover.py`:

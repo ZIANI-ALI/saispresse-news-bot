@@ -39,6 +39,7 @@ Bot Telegram + Gemini kayraqeb sources d akhbar (l Maghrib + Fès-Meknès + dawl
 
 - [ ] **Facebook b darija:** ma tjrrbch m3a Gemini l7a9i9i. Chouf awel post Facebook f Telegram (l3arbiya, tol, wach ma zadch ma3loumat).
 - [ ] **Story + lien:** ma tjrrbch f Telegram l7a9i9i (ghir b mock). Chouf wach message wa7d kaywsel mor nchr f site.
+- [ ] **Relay l site:** `relay/worker.js` tbeddel (route `/api/bot/*` d saispress.com, l runners li Hostinger kayblocki): khass deploy jdid f Cloudflare, w f log d run `[site] … relay HTTP 200`.
 - [x] **Relay:** Worker deployé b version jdida (logs 2026-12-12: news.google.com w sefroupress kaydouzo, ma kaynch «domain not allowed»). Google News kayrje3 chi merrat 503/429 l Cloudflare: normal.
 - [x] **Token Instagram** (2026-12-12): b9a lih <10 iyam w Instagram kan kayrje3 token jdid li bot kan kayrmih («Instagram 3ta token jdid» f kol run). Daba bot kaykhzen token jdid mchiffer f state (`ig_tok_enc`, Fernet, mfta7 mn `BOT_PUBLISH_SECRET`) w kaykhddem bih. Ila 7titi token jdid f GitHub Secrets, kaywli howa l asas. Dependency jdida: `cryptography`.
 - [ ] **GitHub** kaytfi workflows `schedule` mor 60 youm bla commit (chain b `gh workflow run` kayb9a khddam, walakin backup cron kaytfa).

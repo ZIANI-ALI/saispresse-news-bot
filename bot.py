@@ -1703,8 +1703,7 @@ def archive_block(item: dict) -> str:
     if not (SITE_PUBLISH_URL and BOT_PUBLISH_SECRET) or NO_AI:
         return ""
     try:
-        r = requests.get(SITE_PUBLISH_URL.rsplit("/", 1)[0] + "/archive", params={"q": item["title"][:300]},
-                         headers={"Authorization": f"Bearer {BOT_PUBLISH_SECRET}", "User-Agent": UA}, timeout=(5, 12))
+        r = site_send("GET", SITE_PUBLISH_URL.rsplit("/", 1)[0] + "/archive", (5, 12), params={"q": item["title"][:300]})
         posts = r.json().get("posts") or [] if r.ok else []
     except (requests.RequestException, ValueError, AttributeError) as e:
         log(f"[archive KO] {e.__class__.__name__}")
@@ -2497,8 +2496,92 @@ def photo_credit(e: dict) -> str:
 SITE_RETRY_PAUSES = (0, 5, 15)  # CDN d Hostinger kayt9ta3 / kayrj3 307 b zher: 3 mrrat
 
 
+SITE_RELAY_SECONDS = 1800  # site blocka had l runner: nichan l relay nos sa3a (bla ma ntsnaw timeout f kol nchra)
+_site_relay_until = 0.0  # 7tta l had l w9t kandouzo 3la relay l owel
+_site_relay_off = 0.0  # relay ma sale7ch l site (worker l9dim, RELAY_KEY ghalta, blocka 7tta howa): ma njerbouch 7tta l had l w9t
+
+
+def _site_blocked(r: requests.Response) -> bool:
+    """403 HTML = firewall d Hostinger. 403 JSON = jawab d API d site (relay ma kaybeddel walou)."""
+    return r.status_code == 403 and "json" not in r.headers.get("Content-Type", "").lower()
+
+
+def _site_direct(method: str, url: str, timeout: tuple, **kw) -> requests.Response:
+    return requests.request(method, url, timeout=timeout, headers={"Authorization": f"Bearer {BOT_PUBLISH_SECRET}",
+                                                                   "User-Agent": UA}, **kw)
+
+
+def _site_relay(method: str, url: str, timeout: tuple, params: dict | None = None, **kw) -> requests.Response | None:
+    """Nefs request 3la Cloudflare Worker (relay/worker.js). None: relay ma wsselch l site (sbab f log)."""
+    global _site_relay_until, _site_relay_off
+    try:
+        r = requests.request(method, RELAY_URL, timeout=(timeout[0], timeout[1] + 10), allow_redirects=False,
+                             params={"url": requests.Request(method, url, params=params).prepare().url},
+                             headers={"Authorization": f"Bearer {BOT_PUBLISH_SECRET}", "User-Agent": UA,
+                                      "X-Relay-Key": RELAY_KEY}, **kw)
+    except requests.RequestException as ex:
+        _site_relay_until = 0.0
+        log(f"[site relay] KO {ex.__class__.__name__}")
+        return None
+    if r.headers.get("X-Relay-Site") and not _site_blocked(r):
+        _site_relay_until = time.time() + SITE_RELAY_SECONDS if r.status_code < 300 or 400 <= r.status_code < 500 else 0.0
+        return r
+    _site_relay_until = 0.0
+    if r.status_code < 500:
+        _site_relay_off = time.time() + SITE_RELAY_SECONDS
+    why = ("Hostinger blocka 7tta Cloudflare" if r.headers.get("X-Relay-Site")
+           else "RELAY_KEY machi b7al b7al f worker w GitHub" if "forbidden" in r.text[:60]
+           else "worker l9dim: 3awd deploy l relay/worker.js" if "not allowed" in r.text[:60] else repr(r.text[:60]))
+    log(f"[site relay] KO HTTP {r.status_code}: {why}")
+    return None
+
+
+def site_send(method: str, url: str, timeout: tuple = (10, 60), **kw) -> requests.Response:
+    """Mo7awala wa7da l API d saispress.com: nichan, w ila l IP d GitHub blocka (connexion, 403 HTML) 3la relay."""
+    relay = bool(RELAY_URL and RELAY_KEY) and time.time() >= _site_relay_off
+    if relay and time.time() < _site_relay_until:
+        r = _site_relay(method, url, timeout, **kw)
+        if r is not None:
+            return r
+        relay = False
+    try:
+        r = _site_direct(method, url, timeout, **kw)
+        if not relay or not _site_blocked(r):
+            return r
+        why = "HTTP 403"
+    except (requests.ConnectionError, requests.Timeout) as ex:
+        if not relay:
+            raise
+        r, why = ex, ex.__class__.__name__
+    via = _site_relay(method, url, timeout, **kw)
+    if via is not None:
+        log(f"[site] nichan {why} → relay HTTP {via.status_code}")
+        return via
+    if isinstance(r, Exception):
+        raise r
+    return r
+
+
+def site_check() -> None:
+    """Bdayt run: wach site kayjaweb nichan w 3la relay (ster wa7ed f log). Ila nichan blocka, relay kaywli howa l owel."""
+    global _site_relay_until
+    url, out, ok = SITE_PUBLISH_URL.rsplit("/", 1)[0] + "/archive", [], False
+    try:
+        r = _site_direct("GET", url, (5, 12), params={"q": "فاس"})
+        ok = not _site_blocked(r)
+        out.append(f"nichan HTTP {r.status_code}")
+    except requests.RequestException as ex:
+        out.append(f"nichan KO {ex.__class__.__name__}")
+    if RELAY_URL and RELAY_KEY:
+        r = _site_relay("GET", url, (5, 12), params={"q": "فاس"})
+        out.append(f"relay HTTP {r.status_code}" if r is not None else "relay KO")
+        if ok:
+            _site_relay_until = 0.0
+    log(f"[site] {' · '.join(out)}")
+
+
 def site_request(url: str, data: dict | None = None, files: dict | None = None) -> requests.Response:
-    """POST l saispress.com b retry (connexion t9t3at, timeout, 5xx, boucle d 307 d CDN).
+    """POST l saispress.com b retry (connexion t9t3at, timeout, 5xx, boucle d 307 d CDN), nichan wla 3la relay.
     Retry safe: /api/bot/publish kayrja3 l article li kayn ila nefs l 3onwan f 15 d9i9a."""
     err = ""
     for pause in SITE_RETRY_PAUSES:
@@ -2506,12 +2589,11 @@ def site_request(url: str, data: dict | None = None, files: dict | None = None) 
             log(f"[site] {err} → n3awdo mor {pause}s")
             time.sleep(pause)
         try:
-            r = requests.post(url, timeout=(10, 60), headers={"Authorization": f"Bearer {BOT_PUBLISH_SECRET}",
-                                                              "User-Agent": UA}, data=data, files=files)
+            r = site_send("POST", url, data=data, files=files)
         except requests.RequestException as ex:
             err = ex.__class__.__name__
             continue
-        if r.status_code >= 500:
+        if r.status_code >= 500 or 300 <= r.status_code < 400:  # 3xx: 307 d CDN li relay ma kaytb3ouch
             err = f"HTTP {r.status_code}"
             continue
         return r
@@ -4097,6 +4179,8 @@ def main() -> int:
     if not DRY_RUN:
         buttons = threading.Thread(target=cards_loop, args=(stop,), name="boutons", daemon=True)
         buttons.start()
+        if SITE_PUBLISH_URL and BOT_PUBLISH_SECRET:
+            threading.Thread(target=site_check, name="site-check", daemon=True).start()
         maqal_resume()
     deadline = time.time() + RUN_MINUTES * 60
     ko = 0  # dowrat mtab3in li tkhsro
