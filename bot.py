@@ -43,6 +43,7 @@ import signal
 import sys
 import threading
 import time
+import traceback
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
@@ -160,12 +161,12 @@ RELAY_PAUSE_HOURS = 6
 _relay_paused: dict[str, float] = {}  # domain -> w9t fach n3awdo njerbo relay (site blocka 7tta Cloudflare)
 
 
-def fetch(url: str, timeout: int = 20) -> requests.Response:
+def fetch(url: str, timeout: int = 20, headers: dict | None = None) -> requests.Response:
     """http.get; ila site blocka GitHub (403/429/connexion), kan3awdo men Cloudflare Worker."""
     domain = urlparse(url).netloc
     relay = RELAY_URL and _relay_paused.get(domain, 0) <= time.time()
     try:
-        r = http.get(url, timeout=timeout)
+        r = http.get(url, timeout=timeout, headers=headers)
         if r.status_code not in (401, 403, 429, 503) or not relay:
             return r
     except (requests.ConnectionError, requests.Timeout):
@@ -248,12 +249,33 @@ def card_add_ref(mid: int | None, ref: dict | None) -> None:
     cards_save()
 
 
+_feed_cache: dict[str, tuple[dict, list[dict], float]] = {}  # url -> (headers If-*, items, w9t d download kamel)
+FEED_CACHE_SECONDS = 600  # mor hadchi download kamel 7tta ila serveur kaygoul 304 (cache ghalet f chi serveur)
+
+
+def feed_cached(url: str, r: requests.Response, items: list[dict]) -> list[dict]:
+    """Kankhbbiw items m3a ETag / Last-Modified: dowra jaya, ila feed ma tbddelch (304), bla download w bla parse."""
+    cond = {k: r.headers[h] for k, h in (("If-None-Match", "ETag"), ("If-Modified-Since", "Last-Modified"))
+            if r.headers.get(h)}
+    if cond:
+        _feed_cache[url] = (cond, items, time.time())
+    else:
+        _feed_cache.pop(url, None)
+    return items
+
+
 def fetch_feed(src: dict) -> list[dict]:
+    url = feed_url(src)
+    cond, cached, since = _feed_cache.get(url, (None, [], 0.0))
+    if time.time() - since > FEED_CACHE_SECONDS:
+        cond = None
     try:
-        r = fetch(feed_url(src))  # gnews 7tta howa: Google News kayrja3 429 l IPs d GitHub -> relay
+        r = fetch(url, headers=cond)  # gnews 7tta howa: Google News kayrja3 429 l IPs d GitHub -> relay
+        if r.status_code == 304:
+            return cached
         r.raise_for_status()
         if src["type"] == "wp":
-            return wp_items(src, r.json())  # JSON khayeb -> JSONDecodeError (RequestException)
+            return feed_cached(url, r, wp_items(src, r.json()))  # JSON khayeb -> JSONDecodeError (RequestException)
     except requests.RequestException as e:
         if src["name"] not in _feed_ko_logged:
             _feed_ko_logged.add(src["name"])
@@ -313,7 +335,7 @@ def fetch_feed(src: dict) -> list[dict]:
             "opinion": bool(_OPINION_RE.search(" ".join([t.get("term") or "" for t in e.get("tags") or []]
                                                         + [urlparse(link).path]))),
         })
-    return items
+    return feed_cached(url, r, items)
 
 
 def wp_items(src: dict, posts: list[dict]) -> list[dict]:
@@ -345,9 +367,18 @@ def wp_items(src: dict, posts: list[dict]) -> list[dict]:
     return items
 
 
+def fetch_feed_safe(src: dict) -> list[dict]:
+    """Source wa7da khasra (JSON / date ghriba) ma khasshach ttiye7 l bot kamel."""
+    try:
+        return fetch_feed(src)
+    except Exception as e:
+        log(f"[feed KO] {src['name']}: {e!r}"[:300])
+        return []
+
+
 def fetch_all(sources: list[dict]) -> list[dict]:
     with ThreadPoolExecutor(max_workers=12) as pool:
-        return [it for items in pool.map(fetch_feed, sources) for it in items]
+        return [it for items in pool.map(fetch_feed_safe, sources) for it in items]
 
 
 # ---------------------------------------------------------------- text
@@ -474,7 +505,7 @@ def _near(h: int, hashes) -> bool:
 def used_img(c: dict) -> bool:
     if c["id"] in _used_free or pub_img(c.get("hash")):
         return True
-    return c.get("hash") is not None and _near(c["hash"], (int(k[2:], 16) for k in _used_free if k.startswith("h:")))
+    return c.get("hash") is not None and _near(c["hash"], (int(k[2:], 16) for k in list(_used_free) if k.startswith("h:")))
 
 
 # _cards["pub_imgs"]: {basma (hex): ts} d tsawer li tkhtarou (✅ Valider) wla tnchrou (🚀 Publier).
@@ -552,19 +583,35 @@ def wiki_thumb(url: str, width: int) -> str:
     return f"{m.group(1)}/thumb/{m.group(2)}/{m.group(3)}/{width}px-{m.group(3)}"
 
 
-def openverse_candidates(query: str) -> list[dict]:
-    """Tsawer CC men Openverse (Flickr, Wikimedia...), majjani bla key. Credit wajib (ghir CC0/PDM)."""
+_openverse_until = 0.0  # quota bla key sghira bzaf (10 recherches f nhar l kol IP): mor 429 kantsnaw Retry-After
+
+
+def openverse_search(query: str) -> list[dict]:
+    """Résultats khamin d Openverse (licences li msmou7in l isti3mal tijari + ta3dil)."""
+    global _openverse_until
+    if time.time() < _openverse_until:
+        return []
     try:
         r = http.get("https://api.openverse.org/v1/images/",
                      params={"q": query[:100], "license_type": "commercial,modification",
                              "page_size": 20, "mature": "false"}, timeout=20)
+        if r.status_code == 429:
+            wait = r.headers.get("Retry-After", "")
+            wait = int(wait) if wait.isdigit() else 600
+            _openverse_until = time.time() + wait
+            log(f"[openverse] quota salat: mwe9ef {wait // 60} d9i9a")
+            return []
         r.raise_for_status()
-        hits = [h for h in r.json().get("results", [])
-                if h.get("license") in OPENVERSE_LICENSES and int(h.get("width") or 0) >= 1600
-                and int(h.get("height") or 0) >= 900 and h.get("url")]
+        return [h for h in r.json().get("results", []) if h.get("license") in OPENVERSE_LICENSES and h.get("url")]
     except (requests.RequestException, ValueError) as e:
-        log(f"[openverse KO] {e.__class__.__name__} {getattr(e.response, 'status_code', '')}")
+        log(f"[openverse KO] {e.__class__.__name__} {getattr(getattr(e, 'response', None), 'status_code', '')}")
         return []
+
+
+def openverse_candidates(query: str) -> list[dict]:
+    """Tsawer CC men Openverse (Flickr, Wikimedia...), majjani bla key. Credit wajib (ghir CC0/PDM)."""
+    hits = [h for h in openverse_search(query)
+            if int(h.get("width") or 0) >= 1600 and int(h.get("height") or 0) >= 900]
     words = {w for w in re.findall(r"[a-z]+", query.lower()) if len(w) > 2}
 
     def match(h: dict) -> int:  # ch7al mn kelma d l b7ath kayna f titre/tags (a9rab l mawdou3)
@@ -667,17 +714,17 @@ def thumb_jpeg(cand: dict) -> bytes | None:
 CATEGORIES = ("سياسة", "اقتصاد", "مجتمع", "حوادث", "رياضة", "دولي", "ثقافة", "صحة", "تعليم", "طقس", "تكنولوجيا", "فن")
 
 
-def _ar_key(s: str) -> str:
+def _cat_key(s: str) -> str:
     s = re.sub(r"[^\u0621-\u063a\u0641-\u064a]", "", s)  # 7rouf bark (bla tachkil, tatwil, espaces)
     return re.sub("[أإآ]", "ا", s).replace("ى", "ي").replace("ة", "ه")
 
 
-_CAT_KEYS = {_ar_key(c): c for c in CATEGORIES}
+_CAT_KEYS = {_cat_key(c): c for c in CATEGORIES}
 
 
 def norm_cat(cat) -> str:
     """Category d Gemini → wa7da mn CATEGORIES (ghalat d ktaba bhal "طوقس" → "طقس"). Ma t3erfatch → "" (bla pill)."""
-    key = _ar_key(str(cat or ""))
+    key = _cat_key(str(cat or ""))
     if not key:
         return ""
     for k in (key, key.removeprefix("ال")):
@@ -816,21 +863,11 @@ def person_cands(name_en: str) -> list[dict]:
     words = [w for w in re.findall(r"[a-z]+", name_en.lower()) if len(w) > 1]
     if not words:
         return []
-    try:
-        r = http.get("https://api.openverse.org/v1/images/",
-                     params={"q": name_en[:100], "license_type": "commercial,modification",
-                             "page_size": 20, "mature": "false"}, timeout=20)
-        r.raise_for_status()
-        hits = r.json().get("results", [])
-    except (requests.RequestException, ValueError) as e:
-        log(f"[tswira rasmiya KO] {e.__class__.__name__} {getattr(e.response, 'status_code', '')}")
-        return []
-
     def year(h: dict) -> int:
         ys = [int(y) for y in re.findall(r"\b(19[5-9]\d|20[0-4]\d)\b", h.get("title") or "")]
         return max(ys, default=0)
-    hits = [h for h in hits if h.get("license") in OPENVERSE_LICENSES and h.get("url")
-            and min(int(h.get("width") or 0), int(h.get("height") or 0)) >= 700
+    hits = [h for h in openverse_search(name_en)
+            if min(int(h.get("width") or 0), int(h.get("height") or 0)) >= 700
             and all(w in (h.get("title") or "").lower() for w in words)
             and not _NOT_PHOTO.search(h.get("title") or "")]
     hits.sort(key=lambda h: (year(h), int(h["width"]) * int(h["height"])), reverse=True)
@@ -1151,8 +1188,7 @@ def render(img: Image.Image, size: tuple[int, int]) -> bytes:
 
 
 def zoom_factor(img: Image.Image, size: tuple[int, int]) -> float:
-    l, t, r, b = smart_box(img, size)
-    return size[0] / (r - l)
+    return max(size[0] / img.width, size[1] / img.height)
 
 
 UPSCALE_MODEL = Path(__file__).with_name("models") / "realesr-general-x4v3.onnx"
@@ -1184,16 +1220,54 @@ def ai_upscale(img: Image.Image, tile: int = 256, pad: int = 10) -> Image.Image 
         return None
 
 
+# AI (Real-ESRGAN) taqil: ~15 s l kol megapixel f GitHub. 7tta ×1.25, Lanczos + unsharp (crop_to) kayban b7al AI.
+SR_MIN_ZOOM = 1.25
+AI_ORIGINS = ("source", "rasmiya", "7orra", "idara")  # tsawer d web / Google / match mkhtarin HD: bla AI
+_sr_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="upscale")  # AI f nefs l w9t m3a réseau / Gemini
+
+
+def upscale_mode(img: Image.Image) -> str:
+    """"" = bla AI; "crop" = AI ghir 3la l crop 4:5 d cover (tswira kafya l site w story: nos l w9t);
+    "full" = AI 3la tswira kamla (sghira 7tta l site)."""
+    zoom = zoom_factor(img, INSTA_SIZE)
+    if zoom <= 1.0 or img.width * img.height > 3_000_000:
+        return ""
+    if zoom_factor(img, SITE_SIZE) > SR_MIN_ZOOM:
+        return "full"
+    return "crop" if zoom > SR_MIN_ZOOM else ""
+
+
+def ai_blend(img: Image.Image) -> Image.Image | None:
+    """AI ×4 + chwiya d Lanczos bach ybqaw l wjouh tabi3iyin."""
+    big = ai_upscale(img)
+    return Image.blend(img.resize(big.size, Image.LANCZOS), big, 0.8) if big else None
+
+
+def cover_crop(ch: dict):
+    """Fonction crop l cover.make_post: mode "crop" → AI ghir 3la l blasa li katban f l cover; sinon crop_to."""
+    img = ch["img"]
+    if ch["origin"] not in AI_ORIGINS or img.size != tuple(ch["native"]) or upscale_mode(img) != "crop":
+        return crop_to
+
+    def crop(im: Image.Image, size: tuple[int, int]) -> Image.Image:
+        t = time.time()
+        part = im.crop(smart_box(im, size))
+        big = ai_blend(part)
+        if big is None:
+            return crop_to(im, size)
+        log(f"[upscale] crop {part.width}x{part.height} mn {im.width}x{im.height} ({time.time() - t:.1f}s)")
+        return big.resize(size, Image.LANCZOS)
+    return crop
+
+
 def enhance(img: Image.Image) -> tuple[Image.Image, bool]:
-    """Ila tswira sghira 3la l formats, AI kaykebbrha (bla ma ybanou tsawer 'plastique')."""
-    if zoom_factor(img, INSTA_SIZE) <= 1.0 or img.width * img.height > 3_000_000:
+    """Ila tswira sghira 3la l formats kamlin (mode "full"), AI kaykebbrha. Mode "crop": AI mn b3d (cover_crop)."""
+    if upscale_mode(img) != "full":
         return img, False
     t = time.time()
-    big = ai_upscale(img)
+    big = ai_blend(img)
     if big is None:
         return img, False
-    # chwiya d Lanczos m3a AI bach ybqaw l wjouh tabi3iyin
-    big = Image.blend(img.resize(big.size, Image.LANCZOS), big, 0.8)
     scale = min(1.0, 2600 / max(big.size))
     if scale < 1.0:
         big = big.resize((round(big.width * scale), round(big.height * scale)), Image.LANCZOS)
@@ -1700,7 +1774,8 @@ JUDGE_BATCH_SCHEMA = {
                        "football": {"type": "BOOLEAN"}, "duplicate_of": {"type": "INTEGER"},
                        "same_as_new": {"type": "INTEGER"}, "category": {"type": "STRING"},
                        "image_query": {"type": "STRING"}, "main_person_en": {"type": "STRING"}},
-        "required": ["n", "importance", "duplicate_of"],
+        # category / image_query / main_person_en required (khawyin ila < 7): bla bihom kol khabar kayakhod 2-3 calls bdal 1
+        "required": ["n", "importance", "duplicate_of", "category", "image_query", "main_person_en"],
     }}},
     "required": ["items"],
 }
@@ -2618,7 +2693,7 @@ def card_pack(mid: int, c: dict) -> str:
         manual.update(todo)
     elif todo and site_down:  # tswira d Instagram katmchi l nefs site: ma ntsnawch 3awtani
         manual.update(todo)
-        c["ig_line"] = f"📸 Instagram: ma tnchrch (site ma jawebch, tswira katmchi mn site) → f l pack"
+        c["ig_line"] = "📸 Instagram: ma tnchrch (site ma jawebch, tswira katmchi mn site) → f l pack"
     elif todo:
         quota = ig_quota()
         err = ""
@@ -2754,7 +2829,7 @@ def on_callback(q: dict) -> None:
     mid, c = card_get(msg.get("message_id"))
     act = q.get("data", "")
     log(f"[click] {act} · card {msg.get('message_id')}" + ("" if c else " (ma kaynach f cards)")
-        + (f" · busy" if c and card_busy(c) else "") + (f" · confirm" if c and c.get("confirm") else ""))
+        + (" · busy" if c and card_busy(c) else "") + (" · confirm" if c and c.get("confirm") else ""))
     if not c:
         tg_answer(q, "Had l khabar 9dim (ma b9ach f memoire d bot).")
         return
@@ -2995,9 +3070,12 @@ def process(item: dict, number: int, score: int, urgent: bool = False,
         tg_send("📄 <b>النص الكامل وصل</b>: النسخة 1 w Caption kaynin daba f boutons d l khabar.", reply_to=mid)
         return mid
     img = image or (best_image(image_urls) if image_urls else None)
-    small, upscaled = (img.size if img else None), False
-    if img:
-        img, upscaled = enhance(img)
+    small, upscaled = (img.size if img else None), bool(img and upscale_mode(img))
+    job = _sr_pool.submit(enhance, img) if img else None  # AI kaykhdem f nefs l w9t m3a tsawer w Gemini
+    ref = ref_jpeg(img) if img else None
+
+    def preview() -> bytes | None:  # ghir ila ma kaynach covers
+        return insta_image(job.result()[0]) if job else None
     c = card_new(item, number, score, urgent)
     if img and upscaled and min(small) < 450:
         card_note(c, f"⚠️ Tswira d l source sghira bzaf ({small[0]}×{small[1]}): 7tta b AI ma ghatkounch n9iya. "
@@ -3005,32 +3083,33 @@ def process(item: dict, number: int, score: int, urgent: bool = False,
     elif img and not upscaled and zoom_factor(img, INSTA_SIZE) > 1.4:
         card_note(c, f"⚠️ Tswira d l source sghira ({img.width}×{img.height}): f l portrait zoom "
                      f"×{zoom_factor(img, INSTA_SIZE):.1f}, quality ghatn9es. A7san tbdelha.")
-    if img and upscaled:
+    if upscaled:
         card_note(c, f"🪄 Tswira d l source mkebbra b AI (l asliya {small[0]}×{small[1]})")
-    preview = insta_image(img) if img else None
     if NO_AI:
-        return card_send(c, [], preview)
+        return card_send(c, [], preview())
     pics = gather_pics(item.get("hints")) if writer_ready() else None
-    if pics is not None and img:
-        pics["ref"] = ref_jpeg(img)
+    if pics is not None and ref:
+        pics["ref"] = ref
     if len(text) < MIN_TEXT_FOR_AI:
-        return card_send(c, title_only(c, item, img, small, upscaled, urgent, pics), preview)
+        entries = title_only(c, item, job.result()[0] if job else None, small, upscaled, urgent, pics)
+        return card_send(c, entries, None if entries else preview())
     try:
         out = rewrite(item, text, pics)
     except GeminiError as e:
         log(f"[gemini KO] {item['link']}: {e}")
         if retry is None:
             card_note(c, f"⚠️ Gemini ma jawebsh: {esc(str(e)[:300])}")
-            return card_send(c, [], preview)
+            return card_send(c, [], preview())
         card_note(c, RETRY_NOTE)
-        mid = card_send(c, [], preview)
+        mid = card_send(c, [], preview())
         del retry[:-199]  # max 200 f queue
         retry.append({"item": {k: item.get(k) for k in ("title", "link", "source", "credit", "ts", "hints", "strong")},
                       "text": text, "images": image_urls, "card": mid, "number": number, "score": score,
                       "urgent": urgent, "since": time.time()})
         return mid
     card_texts(c, item, out)
-    return card_send(c, build_covers(item, out, img, small, upscaled, urgent, pics), preview)
+    entries = build_covers(item, out, job.result()[0] if job else None, small, upscaled, urgent, pics)
+    return card_send(c, entries, None if entries else preview())
 
 
 # ---------------------------------------------------------------- maqal (b l yed mn Telegram)
@@ -3368,9 +3447,7 @@ def build_covers(item: dict, out: dict, img, small, upscaled: bool, urgent: bool
         official = official_person_image(out.get("main_person_en", "").strip(), news) if person_name else None
     if official:
         img_o, o_credit = official
-        o_size = img_o.size
-        img_o, o_up = enhance(img_o)
-        choices.append({"img": img_o, "native": o_size, "up": o_up, "stock": False, "origin": "rasmiya",
+        choices.append({"img": img_o, "native": img_o.size, "up": False, "stock": False, "origin": "rasmiya",
                         "credit": f"Tswira 7orra dyal {person_name} (rasmiya / CC) · {o_credit}"})
     elif person_name:
         person = google_person_image(person_name, urlparse(item["link"]).netloc.removeprefix("www."),
@@ -3428,9 +3505,7 @@ def build_covers(item: dict, out: dict, img, small, upscaled: bool, urgent: bool
     elif idara:
         log(f"[tswira idara KO] {out['institution']}: ma tnzlatch {idara['title'][:70]}")
     for img_free, photo_credit, origin in frees:
-        free_size = img_free.size
-        img_free, free_up = enhance(img_free)
-        choices.append({"img": img_free, "native": free_size, "up": free_up, "stock": True, "origin": origin,
+        choices.append({"img": img_free, "native": img_free.size, "up": False, "stock": True, "origin": origin,
                         "credit": photo_credit})
     # tswira li tkhtarat / tnchrat (source, chakhsiya, 7orra) ma t3awedch tt9tar7 (PUB_IMG_DAYS)
     fresh = []
@@ -3472,11 +3547,14 @@ def build_covers(item: dict, out: dict, img, small, upscaled: bool, urgent: bool
             log("[cover] bla tswira 7orra → cover b titre (l site)")
         except Exception as e:
             log(f"[cover KO] bla tswira: {e.__class__.__name__}: {e}")
+    for ch in picks:  # AI ghir l tsawer li tkhtarou (source: deja mkbbra f process)
+        if ch["origin"] in AI_ORIGINS and ch["origin"] != "source":
+            ch["img"], ch["up"] = enhance(ch["img"])
     if not NO_AI:
         set_focus(picks, item, out)
     for ch in picks:
         try:
-            data, kind = cover.make_post(ch["img"], out["instagram_title"], out.get("category", ""), crop_to,
+            data, kind = cover.make_post(ch["img"], out["instagram_title"], out.get("category", ""), cover_crop(ch),
                                          ch["native"], ch["up"], ch["stock"], urgent, out.get("match"))
         except Exception as e:  # cover ma khassoush ywe9ef l bot
             log(f"[cover KO] {e.__class__.__name__}: {e}")
@@ -3829,6 +3907,7 @@ def main() -> int:
         buttons.start()
         maqal_resume()
     deadline = time.time() + RUN_MINUTES * 60
+    ko = 0  # dowrat mtab3in li tkhsro
     try:
         while True:
             started = time.time()
@@ -3836,7 +3915,14 @@ def main() -> int:
                 log("[boutons] thread wa9fat → kan3awd nlanciha")
                 buttons = threading.Thread(target=cards_loop, args=(stop,), name="boutons", daemon=True)
                 buttons.start()
-            poll_once(state, sources)
+            try:
+                poll_once(state, sources)
+                ko = 0
+            except Exception as e:  # dowra wa7da khasra: n3awdo f li moraha (5 mtab3in: run kayfshel bach yban f Actions)
+                ko += 1
+                if RUN_MINUTES <= 0 or ko >= 5:
+                    raise
+                log(f"[dowra KO {ko}/5] {e!r}\n{traceback.format_exc()[-1500:]}")
             if RUN_MINUTES <= 0 or time.time() + POLL_SECONDS > deadline:
                 break
             time.sleep(max(0.0, POLL_SECONDS - (time.time() - started)))

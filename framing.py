@@ -3,6 +3,7 @@ bach 7tta wa7d mn l mohimin ma yt9te3 f nossou (tswira dima 3amra l cover).
 Ila ma kaynach models/onnxruntime/opencv: None (l 9dim)."""
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 
 import numpy as np
@@ -13,6 +14,7 @@ NANODET = MODELS / "object_detection_nanodet_2022nov.onnx"
 YUNET = MODELS / "face_detection_yunet_2023mar.onnx"
 _STRIDES = (8, 16, 32)
 _IN = 416
+_lock = threading.Lock()  # YuNet (setInputSize + detect) machi thread-safe: maqal w l bot y9dro ykhdmo f nefs l w9t
 _det = None  # (onnx session, anchors, face detector | None) wla False ila ma khdamch
 
 
@@ -108,10 +110,11 @@ def subjects(img: Image.Image) -> list[tuple] | None:
     cached = img.info.get("_subs")
     if cached and cached[0] == img.size:
         return cached[1]
-    det = _load()
-    if det is None:
-        return None
-    out = _subjects(det, img)
+    with _lock:
+        det = _load()
+        if det is None:
+            return None
+        out = _subjects(det, img)
     img.info["_subs"] = (img.size, out)
     return out
 

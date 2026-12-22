@@ -16,6 +16,7 @@ Les formes:
 """
 import itertools
 import re
+from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
 from typing import Callable
@@ -33,6 +34,7 @@ RAQM = features.check("raqm")
 Crop = Callable[[Image.Image, tuple[int, int]], Image.Image]
 
 
+@lru_cache(maxsize=256)
 def _font(name: str, size: int) -> ImageFont.FreeTypeFont:
     engine = ImageFont.Layout.RAQM if RAQM else ImageFont.Layout.BASIC
     return ImageFont.truetype(str(ASSETS / "fonts" / name), size, layout_engine=engine)
@@ -865,6 +867,7 @@ def _draw_poster(dr, rows, right: int, top: int, maxw: int, fill=WHITE) -> int:
 KASHIDA_MAX = 3  # max d tatweel f kol blasa bin jouj 7rouf (mwz3 3la ga3 l blayss)
 
 
+@lru_cache(maxsize=64)  # nefs titre f kol covers d card: 7sab mra wa7da
 def _fit_just(text: str, name: str, maxw: int, max_lines: int = 4, hi: int = 100, lo: int = 54,
               max_block: int = N_MAX_BLOCK, max_stretch: float = 0.32, max_gap: float = 0.5):
     """Titre b taille wa7da, justifié b7al jarida: kol ster (mn ghir l akhor) kaywsel l 3ard d l block
@@ -876,18 +879,24 @@ def _fit_just(text: str, name: str, maxw: int, max_lines: int = 4, hi: int = 100
     for size in range(hi, lo - 1, -2):
         fnt = _font(name, size)
         lh = size * 1.14
+        width: dict = {}  # 3ard d kol moqta3 d kalimat (nefs moqta3 kayt3awed f bzaf d t9simat)
+
+        def w(a: int, b: int, fnt=fnt, width=width) -> float:
+            if (a, b) not in width:
+                width[a, b] = _width(" ".join(words[a:b]), fnt)
+            return width[a, b]
         for n in range(1, min(max_lines, len(words)) + 1):
             if n * lh > max_block:
                 break
             for cuts in itertools.combinations(range(1, len(words)), n - 1) if n > 1 else [()]:
                 b = (0, *cuts, len(words))
-                lines = [" ".join(words[b[i]:b[i + 1]]) for i in range(n)]
-                ws = [_width(ln, fnt) for ln in lines]
+                ws = [w(b[i], b[i + 1]) for i in range(n)]
                 bw = max(ws)
                 if bw > maxw or (n > 1 and bw < 0.75 * maxw) or any(b[i + 1] - b[i] == 1 for i in range(n - 1)):
                     continue
                 stretch = max(((bw - x) / bw for x in ws[:-1]), default=0.0)
                 if stretch <= max_stretch and (n == 1 or ws[-1] >= 0.3 * bw):
+                    lines = [" ".join(words[b[i]:b[i + 1]]) for i in range(n)]
                     cands.append((size - 60 * stretch - (8 if n == 1 and len(words) > 3 else 0)
                                   - (12 if n > 1 and b[-1] - b[-2] == 1 else 0), fnt, lines, bw))
     cands.sort(key=lambda c: -c[0])
