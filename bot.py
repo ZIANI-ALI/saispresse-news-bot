@@ -11,6 +11,7 @@ Env:
   STATE_FILE           default state/seen.json
   PEXELS_API_KEY       ikhtiyari: tswira 7orra (bla copyright) l kol khabar men pexels.com
   PIXABAY_API_KEY      ikhtiyari: nafs l haja men pixabay.com (ila Pexels ma kaynch wla ma l9a walou)
+  OPENVERSE_CLIENT_ID, OPENVERSE_CLIENT_SECRET  ikhtiyari: 10 000 recherche f nhar bdal 10 (tsawer CC, chakhsiyat)
   SERPER_API_KEY       ikhtiyari: tswira HD dyal chakhsiya men Google Images (serper.dev)
   RELAY_URL, RELAY_KEY ikhtiyari: Cloudflare Worker (relay/worker.js) l sites li kaybloquiw GitHub (MAP...)
   DRY_RUN=1            ytba3 f terminal bla Telegram
@@ -71,6 +72,8 @@ GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "")
 PEXELS_KEY = os.environ.get("PEXELS_API_KEY", "")
 PIXABAY_KEY = os.environ.get("PIXABAY_API_KEY", "")
 SERPER_KEY = os.environ.get("SERPER_API_KEY", "")
+OPENVERSE_ID = os.environ.get("OPENVERSE_CLIENT_ID", "").strip()
+OPENVERSE_SECRET = os.environ.get("OPENVERSE_CLIENT_SECRET", "").strip()
 RELAY_URL = os.environ.get("RELAY_URL", "").rstrip("/")
 RELAY_KEY = os.environ.get("RELAY_KEY", "")
 EDITOR_IDS = {int(x) for x in re.findall(r"-?\d+", os.environ.get("EDITOR_IDS", ""))}
@@ -601,18 +604,62 @@ def wiki_thumb(url: str, width: int) -> str:
     return f"{m.group(1)}/thumb/{m.group(2)}/{m.group(3)}/{width}px-{m.group(3)}"
 
 
+OPENVERSE_API = "https://api.openverse.org/v1"
 _openverse_until = 0.0  # quota bla key sghira bzaf (10 recherches f nhar l kol IP): mor 429 kantsnaw Retry-After
+_openverse_tok: tuple[str, float] = ("", 0.0)  # (token OAuth, w9t fach n3awdo ntelboh); "" = bla key
+_openverse_lock = threading.Lock()  # recherches kaymchiw b 3 f nefs l w9t: token kayttleb mra wa7da
+
+
+def openverse_auth() -> dict:
+    """Header d token (client_credentials, kaydoum ~10 sa3at). Bla key wla token ma jach: {} (quota d anonyme)."""
+    global _openverse_tok
+    if not (OPENVERSE_ID and OPENVERSE_SECRET):
+        return {}
+    with _openverse_lock:
+        if time.time() >= _openverse_tok[1]:
+            try:
+                r = http.post(f"{OPENVERSE_API}/auth_tokens/token/", timeout=20,
+                              data={"grant_type": "client_credentials", "client_id": OPENVERSE_ID,
+                                    "client_secret": OPENVERSE_SECRET})
+                r.raise_for_status()
+                j = r.json()
+                _openverse_tok = (j["access_token"], time.time() + max(60, int(j.get("expires_in", 3600)) - 300))
+                openverse_check()
+            except (requests.RequestException, ValueError, KeyError, TypeError) as e:
+                code = getattr(getattr(e, "response", None), "status_code", "")
+                log(f"[openverse] token KO {e.__class__.__name__} {code}: kankmmel bla key"
+                    + (" (chouf OPENVERSE_CLIENT_ID / OPENVERSE_CLIENT_SECRET)" if code in (400, 401) else ""))
+                _openverse_tok = ("", time.time() + 600)
+        return {"Authorization": f"Bearer {_openverse_tok[0]}"} if _openverse_tok[0] else {}
+
+
+def openverse_check() -> None:
+    """Email ma t2ekkedch: Openverse kaykhelli quota d anonyme (10 f nhar) 7tta m3a key. Kanbeynoh f log."""
+    try:
+        j = http.get(f"{OPENVERSE_API}/rate_limit/", timeout=15,
+                     headers={"Authorization": f"Bearer {_openverse_tok[0]}"}).json()
+        log(f"[openverse] key khddama · {j.get('requests_today') or 0} recherche f 24h" if j.get("verified")
+            else "[openverse] ⚠️ email mazal ma t2ekked: clicki 3la lien li sifet Openverse (quota b9at 10 f nhar)")
+    except (requests.RequestException, ValueError, AttributeError) as e:
+        log(f"[openverse] rate_limit KO {e.__class__.__name__}")
 
 
 def openverse_search(query: str) -> list[dict]:
     """Résultats khamin d Openverse (licences li msmou7in l isti3mal tijari + ta3dil)."""
-    global _openverse_until
+    global _openverse_until, _openverse_tok
     if time.time() < _openverse_until:
         return []
+    auth = openverse_auth()
     try:
-        r = http.get("https://api.openverse.org/v1/images/",
-                     params={"q": query[:100], "license_type": "commercial,modification",
-                             "page_size": 20, "mature": "false"}, timeout=20)
+        for headers in (auth, {}):
+            r = http.get(f"{OPENVERSE_API}/images/", headers=headers,
+                         params={"q": query[:100], "license_type": "commercial,modification",
+                                 "page_size": 20, "mature": "false"}, timeout=20)
+            if r.status_code != 401 or not headers:
+                break
+            with _openverse_lock:  # token tl3 machi sale7: had l merra bla key, w li moraha b token jdid
+                if headers["Authorization"] == f"Bearer {_openverse_tok[0]}":
+                    _openverse_tok = ("", 0.0)
         if r.status_code == 429:
             wait = r.headers.get("Retry-After", "")
             wait = int(wait) if wait.isdigit() else 600

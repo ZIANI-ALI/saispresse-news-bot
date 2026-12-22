@@ -14,7 +14,7 @@ Bot Telegram + Gemini kayraqeb sources d akhbar (l Maghrib + Fès-Meknès + dawl
 
 ## Secrets / Variables (GitHub → Settings → Secrets and variables → Actions)
 
-- Secrets: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `GEMINI_API_KEY`, `PEXELS_API_KEY`, `PIXABAY_API_KEY`, `SERPER_API_KEY`, `RELAY_URL`, `RELAY_KEY`, `BOT_PUBLISH_SECRET` (nefs li f hPanel d site), `IG_ACCESS_TOKEN`.
+- Secrets: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `GEMINI_API_KEY`, `PEXELS_API_KEY`, `PIXABAY_API_KEY`, `SERPER_API_KEY`, `OPENVERSE_CLIENT_ID` + `OPENVERSE_CLIENT_SECRET` (ikhtiyari), `RELAY_URL`, `RELAY_KEY`, `BOT_PUBLISH_SECRET` (nefs li f hPanel d site), `IG_ACCESS_TOKEN`.
 - Variables: `NEWS_BOT_ENABLED`, `SITE_PUBLISH_URL` (`https://saispress.com/api/bot/publish`), `SITE_CARDS_URL` (SaisPress Studio, `/api/bot/cards`), `IG_USER_ID`, `GEMINI_MODELS`, `MIN_SCORE` (8), `INTL_MIN_SCORE` (10), `HIGH_SCORE` (8), `RUN_MINUTES`, `POLL_SECONDS`, `EDITOR_IDS`, `SERPER_CREDITS`.
 
 ## Chno tbddel mn 2026-12-02
