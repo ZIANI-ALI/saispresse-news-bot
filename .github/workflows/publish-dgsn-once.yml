@@ -1,0 +1,21 @@
+name: Publish DGSN 2026 (once)
+
+on:
+  push:
+    branches: ["claude/determined-bohr-mrwu56"]
+    paths: [".github/workflows/publish-dgsn-once.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q requests
+      - run: python posts/dgsn-2026/publish_site.py
+        env:
+          SITE_PUBLISH_URL: ${{ vars.SITE_PUBLISH_URL }}
+          BOT_PUBLISH_SECRET: ${{ secrets.BOT_PUBLISH_SECRET }}
