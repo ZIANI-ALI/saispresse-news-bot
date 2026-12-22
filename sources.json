@@ -199,24 +199,28 @@
     },
     {
       "name": "فاس نيوز (محلي)",
+      "local": true,
       "url": "https://fesnews.net/feed/",
       "type": "rss",
       "enabled": true
     },
     {
       "name": "فاس 24 (محلي)",
+      "local": true,
       "url": "https://www.fes24.com",
       "type": "wp",
       "enabled": true
     },
     {
       "name": "صفرو بريس (محلي)",
+      "local": true,
       "url": "https://sefroupress.com",
       "type": "wp",
       "enabled": true
     },
     {
       "name": "أخبار مكناس 24 (محلي)",
+      "local": true,
       "url": "akhbarmeknes24.com",
       "type": "gnews",
       "enabled": true

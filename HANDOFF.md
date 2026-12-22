@@ -1,6 +1,6 @@
 # Handoff — saispresse-news-bot
 
-Akhir update: 2026-12-12 · `main` = `2009ae5` + fix token Instagram (branch `claude/youthful-carson-3vyngk`)
+Akhir update: 2026-12-22 · `main` = `2009ae5` + fix token Instagram (branch `claude/youthful-carson-3vyngk`)
 
 Bot Telegram + Gemini kayraqeb sources d akhbar (l Maghrib + Fès-Meknès + dawliya + kora), kaysifet card l kol khabar mohim, w mn card kaynchr f saispress.com, Instagram w kayjahhez Facebook. Tafasil kamlin f `README.md`.
 
@@ -25,6 +25,15 @@ Bot Telegram + Gemini kayraqeb sources d akhbar (l Maghrib + Fès-Meknès + dawl
 - **Article f fiqrat** (`0c875bc`, `b4a424c`, `0ca25ec`): النسخة 1 kattktb f 2-3 fiqrat d 3-4 jmal; ila Gemini rja3ha fiqra wa7da, bot kay9ssmha 3la jmal (7tta f `site_publish`).
 - **Sources mahaliyin Fès-Meknès** (`115b2c5`, `08f79b4`): fesnews, fes24, sefroupress, akhbarmeknes24. Google News kaydouz 3la relay ila rja3 429; Sefrou Press 3la relay.
 - **SaisPress Studio** (`a868e15`): kol card katmchi l site (`SITE_CARDS_URL`).
+
+## Chno tbddel f 2026-12-22
+
+- **Akhbar Fès-Meknès bla chwar:** ila Gemini 3tat `regional` **w** smiyat mdina/fer9a d l jiha kayna f l 3onwan wla f lowwel 1200 7erf, w score ≥ `REGION_MIN_SCORE` (7): l article kaytnchr f site bo7do, w card kaywsel b text d Facebook. Instagram w Story kayb9aw b click.
+- **Ma kaytnchrch bo7do** (card kayb9a 3adi w fih sabab): text `risky` (ittiham l chakhs/mo2assasa b smiytha bla masdar rasmi, 9asir wla da7iya), ma kaynach tswira b licence, `AUTO_MAX_DAY` wslat, wla site ma jawebch.
+- **Variables ikhtiyariyin:** `AUTO_REGION` (1; 0 = tfi kolchi), `REGION_MIN_SCORE` (7), `AUTO_MAX_DAY` (10), `AUTO_RISKY` (0; 1 = 7tta `risky` kaytnchr).
+- **Ktaba:** intertitres `## ` f nnosos twal (site kayredhom `<h2>`), siya9 mn archive d site (`/api/bot/archive`), lien d masdar f kol article.
+- **Signature** (ZIANI ALI / ZIANI AZIZ / هيئة تحرير سايسبريس) kaydirha site bo7do, machi bot.
+- Khass site v87 wla jdad.
 
 ## Khass ytchaf / ba9i
 
