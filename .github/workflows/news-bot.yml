@@ -66,7 +66,7 @@ jobs:
           INTL_MIN_SCORE: ${{ vars.INTL_MIN_SCORE || '10' }}
           SERPER_CREDITS: ${{ vars.SERPER_CREDITS || '2500' }}
           HIGH_SCORE: ${{ vars.HIGH_SCORE || '8' }}
-          AUTO_REGION: ${{ vars.AUTO_REGION || '1' }}
+          AUTO_REGION: ${{ vars.AUTO_REGION || '0' }}
           REGION_MIN_SCORE: ${{ vars.REGION_MIN_SCORE || '7' }}
           AUTO_MAX_DAY: ${{ vars.AUTO_MAX_DAY || '10' }}
           AUTO_RISKY: ${{ vars.AUTO_RISKY || '0' }}

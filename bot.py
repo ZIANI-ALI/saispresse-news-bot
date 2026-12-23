@@ -103,8 +103,9 @@ HIGH_SCORE = int(os.environ.get("HIGH_SCORE", "8"))    # > hadi (9-10): 3ajil, w
 JUDGE_WAIT = float(os.environ.get("JUDGE_WAIT", "300"))  # kantsnaw had l mudda (s) bach njm3o akhbar f call wa7d
 JUDGE_BATCH = int(os.environ.get("JUDGE_BATCH", "15"))   # max akhbar f call wa7d d judge
 SERPER_CREDITS = int(os.environ.get("SERPER_CREDITS", "2500"))  # credits li kanou f compte mlli bda l compteur
-# Akhbar jihat Fès-Meknès: kaytnchro f site bo7dhom (bla click). AUTO_REGION=0: kolchi b l yed b7al 9bel.
-AUTO_REGION = (os.environ.get("AUTO_REGION") or "1") == "1"
+# Akhbar jihat Fès-Meknès: card katwsel mn REGION_MIN_SCORE, w nchr f site b click (talab d l idara, 23/12/2026).
+# AUTO_REGION=1: kaytnchro f site bo7dhom, bla click.
+AUTO_REGION = os.environ.get("AUTO_REGION") == "1"
 REGION_MIN_SCORE = int(os.environ.get("REGION_MIN_SCORE") or "7")  # ahamiya mn 10 b sollam d jiha (chouf JUDGE_PROMPT)
 AUTO_MAX_DAY = int(os.environ.get("AUTO_MAX_DAY") or "10")  # ch7al mn khabar jihawi kaytnchr bo7do f nhar
 AUTO_RISKY = os.environ.get("AUTO_RISKY") == "1"  # 1: 7tta l itiham l chakhs b smiyto kaytnchr bla moraja3a
@@ -3307,6 +3308,11 @@ def auto_publish(mid: int | None) -> None:
     mid, c = card_get(mid)
     if not c or not c.get("auto") or c.get("site_url") or c.get("published") or card_busy(c) or DRY_RUN:
         return
+    if not AUTO_REGION:  # card 9dima (state / retry) mn w9t nchr bo7do: katwlli 3adiya, b click
+        with _cards_lock:
+            c["auto"] = False
+        cards_save()
+        return
     cands = site_cands(c)
     why = ("site machi configuré" if not (SITE_PUBLISH_URL and BOT_PUBLISH_SECRET)
            else "mazal bla nass" if not c.get("site")
@@ -4071,8 +4077,8 @@ def handle_judged(state: dict, it: dict, v: dict, today: str) -> tuple[dict | No
     sent_today = state.setdefault("sent", {}).get(today, 0)
     # source dawliya: ghir 10 (ila ma kanch khabar mghribi kaytsna nass dyalo)
     min_score = INTL_MIN_SCORE if it.get("intl") and not it.get("manual") and not waiting else MIN_SCORE
-    # jiha: sollam dyalha, ila mazal blasa f nhar (AUTO_MAX_DAY)
-    region = AUTO_REGION and is_region(it, v)
+    # jiha: sollam dyalha, ila mazal blasa f nhar (AUTO_MAX_DAY: kat7seb ghir li tnchr bo7do)
+    region = is_region(it, v)
     if region and auto_today() < AUTO_MAX_DAY:
         min_score = min(min_score, REGION_MIN_SCORE)
     if score < min_score:
@@ -4126,7 +4132,7 @@ def handle_judged(state: dict, it: dict, v: dict, today: str) -> tuple[dict | No
     if (v.get("hints") or {}).get("image_query"):
         it = {**it, "hints": v["hints"]}
     if region:
-        it = {**it, "auto": True}
+        it = {**it, "auto": AUTO_REGION}
         log(f"[jihawi] {it['source']}: {it['title'][:70]}")
     cid = process(it, sent_today + 1, score, urgent, data, followup=bool(waiting and waiting.get("sent")),
                   retry=state.setdefault("retry", []), card_id=story.get("card"))
@@ -4136,6 +4142,8 @@ def handle_judged(state: dict, it: dict, v: dict, today: str) -> tuple[dict | No
             card_add_ref(cid, ref)
         save_state(state)
         auto_publish(cid)
+        if region and not AUTO_REGION and not (waiting and waiting.get("sent")):  # card kant deja: bla alert tani
+            tg_send("🚨📍 <b>Khabar jihawi jdid</b> 👆 Raj3o, w nchro b click ila mzyan.", reply_to=cid)
     return story, 1
 
 

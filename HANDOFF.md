@@ -30,13 +30,14 @@ Bot Telegram + Gemini kayraqeb sources d akhbar (l Maghrib + Fès-Meknès + dawl
 
 - **Akhbar Fès-Meknès bla chwar:** ila Gemini 3tat `regional` **w** smiyat mdina/fer9a d l jiha kayna f l 3onwan wla f lowwel 1200 7erf, w score ≥ `REGION_MIN_SCORE` (7): l article kaytnchr f site bo7do, w card kaywsel b text d Facebook. Instagram w Story kayb9aw b click.
 - **Ma kaytnchrch bo7do** (card kayb9a 3adi w fih sabab): text `risky` (ittiham l chakhs/mo2assasa b smiytha bla masdar rasmi, 9asir wla da7iya), ma kaynach tswira b licence, `AUTO_MAX_DAY` wslat, wla site ma jawebch.
-- **Variables ikhtiyariyin:** `AUTO_REGION` (1; 0 = tfi kolchi), `REGION_MIN_SCORE` (7), `AUTO_MAX_DAY` (10), `AUTO_RISKY` (0; 1 = 7tta `risky` kaytnchr).
+- **Variables ikhtiyariyin:** `AUTO_REGION` (0 mn 2026-12-23; 1 = nchr bo7do), `REGION_MIN_SCORE` (7), `AUTO_MAX_DAY` (10), `AUTO_RISKY` (0; 1 = 7tta `risky` kaytnchr).
 - **Ktaba:** intertitres `## ` f nnosos twal (site kayredhom `<h2>`), siya9 mn archive d site (`/api/bot/archive`), lien d masdar f kol article.
 - **Signature** (ZIANI ALI / ZIANI AZIZ / هيئة تحرير سايسبريس) kaydirha site bo7do, machi bot.
 - Khass site v87 wla jdad.
 
 ## Chno tbddel f 2026-12-23
 
+- **Nchr bo7do tfa** (talab d l idara): `AUTO_REGION` default wlla `0`. Akhbar Fès-Meknès katwsel card mn `REGION_MIN_SCORE` (7) b7al 9bel, walakin ma kaytnchro f site ghir b click; mor kol card jihawiya kaywsel alert 🚨📍 (reply). Post Facebook kaywsel nichan mor l click. Bach yrje3: variable GitHub `AUTO_REGION` = `1`.
 - **Posts Facebook jihawiyin:** post d maqal li tnchr bo7do ma b9ach kaywsel nichan mor nchr; `fb_push()` kaysifto mn `FB_FROM` (10) l `FB_TO` (15), w morah `FB_ALERTS` (5) tanbihat. Li tnchr bra had l w9t kaytsna 10:00. Commande `/facebook` wla `/fb` katjib ga3 posts d 24 sa3a. Akhbar li kaytnchro b click: b7al 9bel (post nichan mor nchr).
 - Sa3a kat7seb b UTC (l Maghrib GMT l 3am kaml mn 2026-09-20).
 - Tjrreb b Telegram wehmi, mazal ma tchaf f group l7a9i9i.
