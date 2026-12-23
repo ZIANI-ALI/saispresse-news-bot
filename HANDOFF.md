@@ -35,6 +35,12 @@ Bot Telegram + Gemini kayraqeb sources d akhbar (l Maghrib + Fès-Meknès + dawl
 - **Signature** (ZIANI ALI / ZIANI AZIZ / هيئة تحرير سايسبريس) kaydirha site bo7do, machi bot.
 - Khass site v87 wla jdad.
 
+## Chno tbddel f 2026-12-23
+
+- **Posts Facebook jihawiyin:** post d maqal li tnchr bo7do ma b9ach kaywsel nichan mor nchr; `fb_push()` kaysifto mn `FB_FROM` (10) l `FB_TO` (15), w morah `FB_ALERTS` (5) tanbihat. Li tnchr bra had l w9t kaytsna 10:00. Commande `/facebook` wla `/fb` katjib ga3 posts d 24 sa3a. Akhbar li kaytnchro b click: b7al 9bel (post nichan mor nchr).
+- Sa3a kat7seb b UTC (l Maghrib GMT l 3am kaml mn 2026-09-20).
+- Tjrreb b Telegram wehmi, mazal ma tchaf f group l7a9i9i.
+
 ## Khass ytchaf / ba9i
 
 - [ ] **Facebook b darija:** ma tjrrbch m3a Gemini l7a9i9i. Chouf awel post Facebook f Telegram (l3arbiya, tol, wach ma zadch ma3loumat).

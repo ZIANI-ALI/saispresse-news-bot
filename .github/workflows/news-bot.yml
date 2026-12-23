@@ -70,6 +70,9 @@ jobs:
           REGION_MIN_SCORE: ${{ vars.REGION_MIN_SCORE || '7' }}
           AUTO_MAX_DAY: ${{ vars.AUTO_MAX_DAY || '10' }}
           AUTO_RISKY: ${{ vars.AUTO_RISKY || '0' }}
+          FB_FROM: ${{ vars.FB_FROM || '10' }}
+          FB_TO: ${{ vars.FB_TO || '15' }}
+          FB_ALERTS: ${{ vars.FB_ALERTS || '5' }}
           EDITOR_IDS: ${{ vars.EDITOR_IDS }}
           SITE_PUBLISH_URL: ${{ vars.SITE_PUBLISH_URL }}
           SITE_CARDS_URL: ${{ vars.SITE_CARDS_URL }}

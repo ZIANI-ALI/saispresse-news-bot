@@ -23,6 +23,8 @@ Env:
   INTL_MIN_SCORE       default 10 (sources machi mgharba (intl=true): ghir had score l fo9)
   JUDGE_WAIT           default 300 (s: akhbar jdad kaytjm3o had l mudda w kaytjudgaw f call Gemini wa7d)
   JUDGE_BATCH          default 15 (max akhbar f call wa7d d judge)
+  FB_FROM, FB_TO       default 10 w 15 (sa3a d l Maghrib): posts Facebook jihawiyin kaywslo l group f had l w9t
+  FB_ALERTS            default 5 (tanbihat m3a kol irsal; 0 = walou)
   EDITOR_IDS           ikhtiyari: IDs Telegram (b virgule) li y9dro yclickiw 3la boutons (khawi = ay wa7d f chat)
   SITE_PUBLISH_URL, BOT_PUBLISH_SECRET  ikhtiyari: 🌐 Site kaynchr l article f saispress.com (/api/bot/publish)
   IG_ACCESS_TOKEN, IG_USER_ID  ikhtiyari: 🚀 Publier kaynchr Post f Instagram (tswira b /api/bot/media d site); Story katji
@@ -106,6 +108,13 @@ AUTO_REGION = (os.environ.get("AUTO_REGION") or "1") == "1"
 REGION_MIN_SCORE = int(os.environ.get("REGION_MIN_SCORE") or "7")  # ahamiya mn 10 b sollam d jiha (chouf JUDGE_PROMPT)
 AUTO_MAX_DAY = int(os.environ.get("AUTO_MAX_DAY") or "10")  # ch7al mn khabar jihawi kaytnchr bo7do f nhar
 AUTO_RISKY = os.environ.get("AUTO_RISKY") == "1"  # 1: 7tta l itiham l chakhs b smiyto kaytnchr bla moraja3a
+# Posts Facebook d l maqalat jihawiya: kaywslo l group mn FB_FROM 7tta l FB_TO (kol wa7d b FB_ALERTS tanbihat).
+# Li tnchro bra had l w9t kaytsnaw FB_FROM; /facebook kayjibhom f ay w9t.
+FB_FROM = int(os.environ.get("FB_FROM") or "10")
+FB_TO = int(os.environ.get("FB_TO") or "15")
+FB_ALERTS = int(os.environ.get("FB_ALERTS") or "5")
+FB_ALERT_PAUSE = 3  # s bin tanbih w tanbih: kol wa7d ysonni bo7do
+FB_HOURS = 24  # post 9dem mn hadi ma b9ach kaytsifet
 REPORT_HOUR = int(os.environ.get("REPORT_HOUR", "22"))  # sa3a dyal rapport l youmi (Casablanca)
 
 SEEN_TTL = 4 * 86400
@@ -2984,7 +2993,7 @@ def card_story_msg(mid: int, c: dict, story: bytes | None, extra: str = "") -> N
         tg_send(txt, reply_to=mid)
 
 
-def card_facebook(mid: int, c: dict) -> None:
+def card_facebook(mid: int, c: dict) -> bool:
     """📘 Facebook (ghir mn b3d ma ytnchr f site): tswira d cover (quality kamla) + stora mochawi9a w lien d l article."""
     cap = esc(f"{c['fb']}\n\n👈 التفاصيل: {short_url(c['site_url'])}")
     e = c["entries"][c["chosen"] if c["chosen"] is not None else c["i"]]
@@ -2992,8 +3001,63 @@ def card_facebook(mid: int, c: dict) -> None:
                                     "parse_mode": "HTML", "reply_parameters": {"message_id": mid,
                                                                                 "allow_sending_without_reply": True}},
                    timeout=90)
-    if not sent:
-        tg_send(cap, reply_to=mid)
+    return bool(sent or tg_send(cap, reply_to=mid))
+
+
+def fb_posts() -> list[tuple[int, dict]]:
+    """Maqalat jihawiya li tnchro bo7dhom f 24 sa3a lakhra w 3ndhom post Facebook, mn l 9dim l jdid."""
+    since = time.time() - FB_HOURS * 3600
+    with _cards_lock:
+        found = [(c.get("site_ts") or c["ts"], int(mid), c) for mid, c in _cards["cards"].items()
+                 if c.get("auto") and c.get("site_url") and c.get("fb") and c.get("entries")]
+    return [(mid, c) for ts, mid, c in sorted(found, key=lambda x: x[:2]) if ts >= since]
+
+
+def fb_open() -> bool:
+    # UTC w machi TZ: l Maghrib GMT l 3am kaml mn 20/09/2026, w tzdata d runner y9der ykoun 9dim (+1).
+    return FB_FROM <= datetime.now(timezone.utc).hour < FB_TO
+
+
+def fb_push() -> None:
+    """Mn FB_FROM l FB_TO: posts li mazal ma wslouch, w morahom FB_ALERTS tanbihat."""
+    if DRY_RUN or not fb_open():
+        return
+    n = 0
+    for mid, c in fb_posts():
+        if c.get("fb_sent"):
+            continue
+        if not card_facebook(mid, c):
+            log(f"[facebook KO] card {mid}: n3awdo f dowra jaya")
+            continue
+        with _cards_lock:
+            c["fb_sent"] = time.time()
+        cards_save()
+        n += 1
+    if not n:
+        return
+    log(f"[facebook] {n} posts tsiftu")
+    what = "Post Facebook wa7d wajed" if n == 1 else f"{n} posts Facebook wajdin"
+    for k in range(1, FB_ALERTS + 1):
+        tg_send(f"🚨 <b>{what}, khass ytnchr daba</b> 👆 ({k}/{FB_ALERTS})" if n == 1
+                else f"🚨 <b>{what}, khasshom ytnchro daba</b> 👆 ({k}/{FB_ALERTS})")
+        if k < FB_ALERTS:
+            time.sleep(FB_ALERT_PAUSE)
+
+
+FB_RE = re.compile(r"^/(?:facebook|fb)(?:@\w+)?$", re.I)
+
+
+def fb_command(reply_to: int | None) -> None:
+    """/facebook: ga3 l posts d 24 sa3a lakhra, f ay w9t. Ma kaybddelch chno ghaywsel f FB_FROM-FB_TO."""
+    posts = fb_posts()
+    log(f"[facebook] /facebook: {len(posts)} posts")
+    if not posts:
+        tg_send("📘 Ma kayn 7tta post Facebook jihawi f 24 sa3a lakhra.", reply_to=reply_to)
+        return
+    tg_send(f"📘 <b>Posts Facebook d 24 sa3a lakhra: {len(posts)}</b>, mn l 9dim l jdid 👇", reply_to=reply_to)
+    ko = sum(not card_facebook(mid, c) for mid, c in posts)
+    if ko:
+        tg_send(f"⚠️ {ko} posts ma wslouch (Telegram): 3awd /facebook mn b3d chwiya.", reply_to=reply_to)
 
 
 def card_run(q: dict, mid: int, c: dict) -> None:
@@ -3279,7 +3343,10 @@ def auto_run(mid: int, c: dict, k: int) -> None:
         with _cards_lock:
             if url:
                 c["site_url"], c["site_pick"], c["site_ok"] = url, {"k": k, "fit": False}, True
+                c["site_ts"] = time.time()  # post Facebook: fb_push / /facebook
                 c["site_line"] = f"📍 Jihawi, tnchr bo7do f site: <a href=\"{html.escape(url)}\">chouf l maqal ✅</a>"
+                if c.get("fb") and not fb_open():
+                    c["site_line"] += f"\n📘 Post Facebook ghaywsel f {FB_FROM}:00 (wla daba b /facebook)"
             else:
                 c["auto"] = False
                 c["site_line"] = f"⚠️ Jihawi, site ma tnchrch bo7do ({esc(err)}): nchro b 🚀"
@@ -3288,8 +3355,6 @@ def auto_run(mid: int, c: dict, k: int) -> None:
         log(f"[auto] {'tnchr ' + short_url(url) if url else 'KO ' + err}")
         if url:
             mark_pub(None, e.get("hash"))
-            if c.get("fb"):
-                card_facebook(mid, c)
     except Exception as ex:
         log(f"[auto KO] {ex!r}")
         with _cards_lock:
@@ -3404,6 +3469,9 @@ def on_message(m: dict) -> None:
     if str((m.get("chat") or {}).get("id")) != str(TELEGRAM_CHAT_ID) or (EDITOR_IDS and who.get("id") not in EDITOR_IDS):
         return
     mid = m.get("message_id")
+    if FB_RE.match((m.get("text") or "").strip()):  # thread: bzaf d tsawer, boutons khasshom yb9aw khddamin
+        threading.Thread(target=fb_command, args=(mid,), name="facebook", daemon=True).start()
+        return
     cmd = MAQAL_RE.match((m.get("text") or "").strip())
     if cmd:
         body = (cmd.group(1) or "").strip()
@@ -4144,6 +4212,10 @@ def poll_once(state: dict, sources: list[dict]) -> None:
             retry_pending(state)
         except Exception as e:
             log(f"[retry KO] {e!r}")
+    try:
+        fb_push()
+    except Exception as e:
+        log(f"[facebook KO] {e!r}")
     maybe_report(state, sources)
     save_state(state)
 

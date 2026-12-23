@@ -11,6 +11,7 @@ Kayraqeb ~24 source dyal l akhbar f l Maghrib kol 60 tanya. Kol khabar jdid = **
    **🖼 Tswira d site** (mor ✅, darouri 9bel nchr f site): preview 16:9 b7al site, ◀ ▶ ghir bin tsawer 7orra / b credit, **✂️ M9tou3a** (16:9) wla **🔲 Kamla** (tswira kamla bla 9ta3, jnab mdbblin: l tsawer twila), **✅ Hadi l site**. Bla had validation site ma kaytnchrch. Kol wa7da mn Site / Post / Story katnchr ghir ila fiha ✅.
 5. **📄 النسخة 1 / 📝 Caption**: kaytsiftou ghir ila clickiti. **↩️ Bddel cover** kayrj3ek l ikhtiyar.
 6. **✍️ Maqal dyalk**: f group sift `/maqal` + nass d l maqal (7tta 4096 7arf) wla `/maqal <lien>` → bot kayjawb «📷 Sift tswira b reply» → sift tswira **b reply 3la had message** → card kamla (tswira dyalk = cover 1 + tsawer 7orra, النسخة 1, caption, Site / Post / Story) b7al ay khabar. Bot kaysm3 ghir mnin run khddam; ila t9ta3 run 9bel card, kaykmmel f run jay. Job bla tswira kaytla7 mor 24 sa3a.
+7. **📘 Posts Facebook jihawiyin**: kol maqal Fès-Meknès li tnchr bo7do 3ndo post wajed (tswira + stora b darija + lien). Mn 10:00 l 15:00 kaywslo l group, w morahom 5 tanbihat 🚨. Li tnchro bra had l w9t kaytsnaw 10:00. **`/facebook`** (wla `/fb`): bot kaysifet ga3 posts d 24 sa3a lakhra, f ay w9t (ma kaybddelch chno ghaywsel f 10:00).
 
 Covers kaytkhzno f Telegram (file_id) w cards f `state/cards.json` (3 iyam). Boutons kayjiw b `getUpdates` f thread bo7dha: click bin run w run (~1-2 d9aye9) kaytsna 7tta ybda run jay. Ila bot 3ndo webhook (wla bot akhor kaysta3mel nefs token), Telegram kayrfed getUpdates (409) w bot kaysifet tnbih wa7d f nhar. `EDITOR_IDS` (Variables, ikhtiyari): IDs li y9dro yclickiw; khawi = ay wa7d f chat. A7san chat ykoun private: `TELEGRAM_CHAT_ID` = ID dyalk.
 
@@ -56,7 +57,7 @@ Sources: `sources.json` (`enabled: false` bach t7bes wa7ed). Sites li kaybloquiw
 5. **Test**: Actions → *News bot* → *Run workflow* (5 d9aye9). Awel dowra katsifet "✅ Bot khdam" w ma katsifetsh l akhbar l 9dam.
 6. **Tkhdem 24/24**: tab *Variables* → `NEWS_BOT_ENABLED` = `true`, men b3d *Run workflow* mra we7da. Kol run melli ysali kay-lanci run jay bo7do. Bach t7bso: `NEWS_BOT_ENABLED` = `false`.
 
-Variables ikhtiyariyin: `MIN_SCORE`, `INTL_MIN_SCORE`, `HIGH_SCORE`, `AUTO_REGION`, `REGION_MIN_SCORE`, `AUTO_MAX_DAY`, `AUTO_RISKY`, `GEMINI_MODELS`, `POLL_SECONDS`, `RUN_MINUTES`, `EDITOR_IDS`, `SITE_PUBLISH_URL` (+ secret `BOT_PUBLISH_SECRET`), `IG_USER_ID` (+ secret `IG_ACCESS_TOKEN`).
+Variables ikhtiyariyin: `MIN_SCORE`, `INTL_MIN_SCORE`, `HIGH_SCORE`, `AUTO_REGION`, `REGION_MIN_SCORE`, `AUTO_MAX_DAY`, `AUTO_RISKY`, `FB_FROM` (10), `FB_TO` (15), `FB_ALERTS` (5), `GEMINI_MODELS`, `POLL_SECONDS`, `RUN_MINUTES`, `EDITOR_IDS`, `SITE_PUBLISH_URL` (+ secret `BOT_PUBLISH_SECRET`), `IG_USER_ID` (+ secret `IG_ACCESS_TOKEN`).
 
 ## Mohim
 
